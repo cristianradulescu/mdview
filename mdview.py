@@ -52,7 +52,8 @@ BASE_CSS = """
 :root { color-scheme: %(scheme)s; }
 html { background: %(bg)s; color: %(fg)s; }
 body { max-width: 52rem; margin: 2rem auto; padding: 0 1.5rem;
-       font-family: %(font)s; font-size: %(size)gpt; line-height: 1.8; }
+       font-family: %(font)s; font-size: %(size)gpt; line-height: 1.8;
+       overflow-wrap: break-word; }
 pre, code { font-family: "JetBrainsMonoNL Nerd Font", "DejaVu Sans Mono", monospace; }
 code { background: rgba(127,127,127,.15); padding: .1em .3em; border-radius: 4px; }
 pre, pre.hl { background: rgba(127,127,127,.12); padding: 1em; border-radius: 6px;

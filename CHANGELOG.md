@@ -32,6 +32,11 @@ First version.
   `format`, `install`, `uninstall`), `.editorconfig`, `.gitignore` and a
   `.desktop` file.
 
+### Fixed
+
+- Long unbroken text, such as URLs, wraps instead of making the whole page
+  scroll sideways.
+
 ### Security
 
 - Scripts in documents never run: the WebView no longer executes JavaScript
