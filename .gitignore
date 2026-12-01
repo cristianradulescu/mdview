@@ -1,6 +1,3 @@
-# Local test document, kept out of the repo
-/demo.md
-
 # Python
 __pycache__/
 *.py[cod]
