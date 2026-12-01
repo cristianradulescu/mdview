@@ -31,3 +31,13 @@ First version.
 - Project files: `pyproject.toml`, `Makefile` (`run`, `check`, `lint`,
   `format`, `install`, `uninstall`), `.editorconfig`, `.gitignore` and a
   `.desktop` file.
+
+### Security
+
+- Scripts in documents never run: the WebView no longer executes JavaScript
+  from page markup.
+- The viewer no longer follows navigations it didn't start, such as
+  `<meta http-equiv="refresh">`, form submissions or new windows.
+- Only `http`, `https` and `mailto` links open outside the viewer. Links to
+  local files that aren't Markdown show the file in its folder instead of
+  opening it, and links with other schemes are ignored.

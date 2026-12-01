@@ -22,7 +22,7 @@ The version is `__version__` in `mdview.py`; `pyproject.toml` reads it from ther
 On the dev machine (Ubuntu 26.04), the WebKit 6.0 typelib (`gir1.2-webkit-6.0`) may be missing. The app then fails at `gi.require_version("WebKit", "6.0")`. To test the GTK side without it, stub the `WebKit` module before importing `mdview`:
 
 1. Patch `gi.require_version` so it skips `WebKit`.
-2. Put a fake module in `sys.modules["gi.repository.WebKit"]`. Its `WebView` must be a `Gtk.Box` subclass that declares a `decide-policy` signal and has `load_html`, `set_background_color` and `evaluate_javascript`.
+2. Put a fake module in `sys.modules["gi.repository.WebKit"]`. Its `WebView` must be a `Gtk.Box` subclass that accepts a `settings` keyword, declares `decide-policy` and `load-changed` signals, and has `load_html`, `set_background_color` and `evaluate_javascript`. The module also needs `Settings`, `PolicyDecisionType`, `NavigationType` and `LoadEvent`.
 
 Use `Gtk.WidgetPaintable` with `get_renderer().render_texture(...).save_to_png()` to capture widgets or popovers as images for visual checks. Point `app.settings.path` at a scratch location so tests don't overwrite the user's real settings.
 
@@ -57,14 +57,16 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 
 **Rendering and reload.**
 - `render()` re-reads the file and builds a complete HTML document. It loads that document with `load_html(html, file_uri)`; passing the file URI as base makes relative images and links resolve.
-- Scroll position survives re-renders: `reload_keep_scroll()` reads `window.scrollY` through `evaluate_javascript`, and the new page scrolls back with an inline `load` script.
+- Scroll position survives re-renders: `reload_keep_scroll()` reads `window.scrollY` through `evaluate_javascript`, `render()` stores it in `self.scroll_to`, and `on_load_changed` scrolls back on `LoadEvent.FINISHED`.
+- Documents are untrusted (downloaded READMEs). The WebView runs with `enable_javascript_markup=False`, so `<script>`, `on*=` handlers and `javascript:` URLs in the page never run, while the app's own `evaluate_javascript()` calls still do. Don't put `<script>` tags in the generated HTML; they won't run. Raw HTML in Markdown is otherwise allowed. `PAGE_CSP` additionally blocks plugins, forms and `<base>`.
 - File monitor events (`CHANGES_DONE_HINT` / `CREATED`) are debounced with a 150 ms timeout. Monitoring the file this way also catches atomic saves, where an editor writes a temp file and renames it over the original.
 - `highlight_code()` is the markdown-it `highlight` hook. It returns a full `<pre class="hl">` block (markdown-it uses output that starts with `<pre` as-is), or `""` to fall back to plain rendering.
 
-**Links.** `on_decide_policy` checks link clicks:
-- An in-page anchor stays in the WebView.
+**Links and navigation.** `on_decide_policy` denies by default. The only navigations allowed in the WebView are the single load that `render()` flags with `self.expect_load`, and `#anchor` clicks within the current file. Meta refresh, forms, iframes and new windows are all ignored. Link clicks go to `open_link()`:
 - A local `.md` file (`MD_SUFFIXES`) loads in the current window.
-- Anything else opens externally through `Gtk.UriLauncher`.
+- Any other local file is shown in its folder through `Gtk.FileLauncher.open_containing_folder`, never opened with its default app.
+- `EXTERNAL_SCHEMES` (`http`, `https`, `mailto`) open through `Gtk.UriLauncher`.
+- Every other scheme is ignored.
 
 **Header bar (modeled on GNOME Text Editor).**
 - Start: an `Adw.SplitButton` "Open". Its menu is the shared recent-files menu.

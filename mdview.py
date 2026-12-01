@@ -25,6 +25,11 @@ MD_PATTERNS = ("*.md", "*.markdown", "*.mdown", "*.mkd")
 MD_SUFFIXES = tuple(p[1:] for p in MD_PATTERNS)
 MAX_RECENT = 10
 
+# Link schemes handed to the desktop (browser, mail client).
+EXTERNAL_SCHEMES = ("http", "https", "mailto")
+# Extra layer on top of the policy handler: no plugins, forms or <base>.
+PAGE_CSP = "object-src 'none'; form-action 'none'; base-uri 'none'"
+
 # Color schemes, like GNOME Text Editor's: each one has a light and a dark
 # variant (Pygments style names), picked by the current light/dark style.
 # "Adwaita" keeps the page in libadwaita colors and only styles code blocks.
@@ -283,8 +288,14 @@ class ViewerWindow(Adw.ApplicationWindow):
         )
         header.pack_end(menu_btn)
 
-        self.web = WebKit.WebView(vexpand=True)
+        # Documents may come from anywhere: scripts in their markup never run.
+        # The app's own evaluate_javascript() calls still work with this off.
+        web_settings = WebKit.Settings(enable_javascript_markup=False)
+        self.web = WebKit.WebView(vexpand=True, settings=web_settings)
         self.web.connect("decide-policy", self.on_decide_policy)
+        self.web.connect("load-changed", self.on_load_changed)
+        self.expect_load = False  # set by render(), lets that one load through
+        self.scroll_to = 0  # restored once the rendered page finishes loading
 
         empty = Adw.StatusPage(
             icon_name="text-x-generic-symbolic",
@@ -423,11 +434,18 @@ class ViewerWindow(Adw.ApplicationWindow):
         )
         html = (
             f"<!doctype html><html><head><meta charset='utf-8'>"
-            f"<style>{css}</style></head><body>{body}"
-            f"<script>addEventListener('load',()=>scrollTo(0,{scroll_y}))</script>"
-            f"</body></html>"
+            f'<meta http-equiv="Content-Security-Policy" content="{PAGE_CSP}">'
+            f"<style>{css}</style></head><body>{body}</body></html>"
         )
+        self.scroll_to = scroll_y
+        self.expect_load = True
         self.web.load_html(html, self.file.get_uri())
+
+    def on_load_changed(self, web, event):
+        if event == WebKit.LoadEvent.FINISHED and self.scroll_to:
+            script = f"scrollTo(0, {int(self.scroll_to)})"
+            web.evaluate_javascript(script, -1, None, None, None, None, None)
+            self.scroll_to = 0
 
     def on_file_changed(self, _monitor, _file, _other, event):
         if event in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED):
@@ -452,23 +470,39 @@ class ViewerWindow(Adw.ApplicationWindow):
 
     # --- links -------------------------------------------------------------
     def on_decide_policy(self, _web, decision, dtype):
-        if dtype != WebKit.PolicyDecisionType.NAVIGATION_ACTION:
-            return False
+        """Deny by default: the view only ever shows what render() loads.
+        Link clicks are handled here instead of navigating the view."""
+        policy = WebKit.PolicyDecisionType
+        if dtype not in (policy.NAVIGATION_ACTION, policy.NEW_WINDOW_ACTION):
+            return False  # responses to navigations already allowed
         action = decision.get_navigation_action()
-        if action.get_navigation_type() != WebKit.NavigationType.LINK_CLICKED:
-            return False
+        link_clicked = action.get_navigation_type() == WebKit.NavigationType.LINK_CLICKED
         uri = action.get_request().get_uri()
-        base = self.file.get_uri() if self.file else ""
         target = uri.split("#", 1)[0]
 
-        if target == base:  # in-page anchor
-            return False
-        decision.ignore()
-        if target.startswith("file://") and target.endswith(MD_SUFFIXES):
-            self.load(Gio.File.new_for_uri(target))  # follow links to other notes
-        else:
-            Gtk.UriLauncher.new(uri).launch(self, None, None)  # external: browser etc.
+        if dtype == policy.NAVIGATION_ACTION:
+            if self.expect_load and not link_clicked:  # our own load_html()
+                self.expect_load = False
+                return False
+            if self.file and target == self.file.get_uri() and "#" in uri:
+                return False  # in-page anchor
+        decision.ignore()  # meta refresh, forms, iframes, new windows, ...
+        if link_clicked:
+            self.open_link(uri, target)
         return True
+
+    def open_link(self, uri, target):
+        scheme = (GLib.Uri.peek_scheme(uri) or "").lower()
+        if scheme == "file":
+            gfile = Gio.File.new_for_uri(target)
+            if target.endswith(MD_SUFFIXES):
+                self.load(gfile)  # follow links to other notes
+            else:
+                # Show other local files rather than run their default app.
+                Gtk.FileLauncher.new(gfile).open_containing_folder(self, None, None)
+        elif scheme in EXTERNAL_SCHEMES:
+            Gtk.UriLauncher.new(uri).launch(self, None, None)
+        # Anything else (custom app schemes, ftp:, ...) is ignored.
 
 
 class ViewerApp(Adw.Application):
