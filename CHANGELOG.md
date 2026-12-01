@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## Unreleased
+
+First version.
+
+### Added
+
+- Markdown rendering with CommonMark, tables and strikethrough.
+- Syntax highlighting for fenced code blocks, using Pygments.
+- Live reload when the file changes on disk, keeping the scroll position.
+  Atomic saves (write a temporary file, then rename it) are caught too.
+- Links to other Markdown files open in the viewer; all other links open in
+  the default browser.
+- Header bar modeled on GNOME Text Editor:
+  - "Open" split button whose dropdown lists the 10 most recent Markdown files.
+  - Window title with the file name and its folder.
+  - Main menu with the light / dark / follow-system style selector.
+- Color schemes, each with a light and a dark variant: Adwaita, Solarized,
+  Gruvbox, Paraíso and Stata.
+- Font picker for the document text and a text size row (8–48 pt), with
+  `Ctrl++`, `Ctrl+-` and `Ctrl+0` shortcuts.
+- Empty-window page with an "Open…" button.
+- Keyboard Shortcuts dialog (`Ctrl+?`) and About dialog.
+- Settings saved in `~/.config/mdview/settings.ini`.
+- Project files: `pyproject.toml`, `Makefile` (`run`, `check`, `lint`,
+  `format`, `install`, `uninstall`), `.editorconfig`, `.gitignore` and a
+  `.desktop` file.

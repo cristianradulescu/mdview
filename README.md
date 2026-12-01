@@ -1,0 +1,126 @@
+# mdview
+
+A small Markdown viewer for GNOME, built with GTK 4, libadwaita and WebKitGTK.
+It is a single Python script. The document reloads by itself whenever the file
+changes on disk, so you can keep it open next to your editor while you write.
+
+## Features
+
+- A header bar like GNOME Text Editor's:
+  - **Open** split button. The arrow lists your recent Markdown files.
+  - The window title shows the file name and its folder.
+  - The **main menu** lets you pick a light, dark or follow-system style, and a
+    color scheme (Adwaita, Solarized, Gruvbox, Paraíso, Stata). Each scheme has
+    a light and a dark version. It also has a text size row (− 16 pt +) and a
+    font picker for the document text.
+- Live reload that keeps your scroll position. It also catches the atomic saves
+  that Neovim and most other editors do.
+- Syntax highlighting for fenced code blocks, using Pygments.
+- CommonMark, plus tables and strikethrough.
+- Links to other `.md` files open in the viewer. All other links open in your
+  default browser.
+- The style, color scheme, font and text size are saved between sessions.
+
+## Requirements
+
+Ubuntu 25.10 or newer (tested on 26.04 LTS). Ubuntu 24.04 ships libadwaita
+1.5, which is too old: the viewer needs libadwaita 1.8 or newer.
+
+| Package              | Provides                                   |
+|----------------------|--------------------------------------------|
+| `python3-gi`         | PyGObject, the GTK bindings for Python     |
+| `gir1.2-gtk-4.0`     | GTK 4                                      |
+| `gir1.2-adw-1`       | libadwaita: header bar, dialogs            |
+| `gir1.2-webkit-6.0`  | WebKitGTK 6.0: displays the rendered page  |
+| `python3-markdown-it`| Turning Markdown into HTML                 |
+| `python3-pygments`   | Syntax highlighting                        |
+
+## Installation
+
+### 1. Install the dependencies
+
+```bash
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-webkit-6.0 \
+                 python3-markdown-it python3-pygments
+```
+
+### 2. Check the setup
+
+```bash
+python3 -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); \
+gi.require_version('WebKit','6.0'); import markdown_it, pygments; print('OK')"
+```
+
+If you get `ValueError: Namespace WebKit not available`, install
+`gir1.2-webkit-6.0`.
+
+### 3. Run it
+
+```bash
+python3 mdview.py               # empty window, press Ctrl+O to open a file
+python3 mdview.py notes.md      # open a file directly
+python3 mdview.py a.md b.md     # each file opens in its own window
+```
+
+### 4. Optional: add it to your system
+
+```bash
+make install     # installs to ~/.local; use PREFIX=... for elsewhere
+make uninstall
+```
+
+This copies the viewer to `~/.local/bin/mdview` and adds a `.desktop` file, so
+Markdown Viewer shows up in the app grid and in Files' "Open With" menu.
+`~/.local/bin` must be on your `PATH`. To make it the default app for Markdown
+files:
+
+```bash
+xdg-mime default org.example.MdView.desktop text/markdown
+```
+
+## Development
+
+```bash
+make run FILE=notes.md  # run from the source tree
+make check              # syntax check, ruff lint and format check
+make format             # format with ruff and apply auto-fixes
+```
+
+`make lint` creates a `.venv` the first time, with `--system-site-packages` so
+the apt-installed GTK bindings stay visible, and installs ruff into it.
+Notable changes go in `CHANGELOG.md`.
+
+## Keyboard shortcuts
+
+| Shortcut          | Action              |
+|-------------------|---------------------|
+| `Ctrl+O`          | Open a file         |
+| `Ctrl+R` / `F5`   | Reload              |
+| `Ctrl++`          | Larger text         |
+| `Ctrl+-`          | Smaller text        |
+| `Ctrl+0`          | Reset text size     |
+| `F10`             | Main menu           |
+| `Ctrl+?`          | Keyboard shortcuts  |
+| `Ctrl+W`          | Close window        |
+| `Ctrl+Q`          | Quit                |
+
+## Configuration
+
+Your settings are saved in `~/.config/mdview/settings.ini`:
+
+```ini
+[main]
+style=follow              # follow | light | dark
+color-scheme-name=adwaita # adwaita | solarized | gruvbox | paraiso | stata
+font=                     # font family name; empty = default (Ubuntu, Cantarell, …)
+font-size=16              # points, 8–48
+```
+
+You can change all of these from the main menu, so you don't need to edit this
+file. The font setting applies to the document text. Code blocks keep a
+monospace font, but they follow the text size.
+
+To add a color scheme, add an entry to `SCHEMES` in `mdview.py` that maps a
+name to a light and a dark [Pygments style](https://pygments.org/styles/).
+Run `python3 -c "from pygments.styles import get_all_styles; print(sorted(get_all_styles()))"`
+to list the styles installed on your system.

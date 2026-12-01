@@ -1,0 +1,75 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+mdview is a GNOME Markdown viewer in a single file, `mdview.py`. It uses PyGObject with GTK 4, libadwaita (1.8+) and WebKitGTK 6.0, plus markdown-it-py and Pygments. There is no build step and no test suite. `README.md` lists the Ubuntu packages needed and how to install them. Ubuntu is the only supported target; it needs 25.10 or newer, for libadwaita 1.8.
+
+## Commands
+
+```bash
+make run FILE=demo.md   # demo.md is a local test file, git-ignored; or: python3 mdview.py [file.md ...]; each file opens in its own window
+make check              # py_compile + `ruff check` + `ruff format --check` (creates .venv with ruff on first run)
+make format             # ruff format + ruff check --fix
+make install            # ~/.local/bin/mdview + data/org.example.MdView.desktop
+```
+
+Ruff settings live in `pyproject.toml` (line length 100). The code is `ruff format`-ed; run `make format` after editing so `make check` passes.
+
+The version is `__version__` in `mdview.py`; `pyproject.toml` reads it from there and the About dialog shows it. Record user-visible changes under `## Unreleased` in `CHANGELOG.md` (Keep a Changelog format).
+
+On the dev machine (Ubuntu 26.04), the WebKit 6.0 typelib (`gir1.2-webkit-6.0`) may be missing. The app then fails at `gi.require_version("WebKit", "6.0")`. To test the GTK side without it, stub the `WebKit` module before importing `mdview`:
+
+1. Patch `gi.require_version` so it skips `WebKit`.
+2. Put a fake module in `sys.modules["gi.repository.WebKit"]`. Its `WebView` must be a `Gtk.Box` subclass that declares a `decide-policy` signal and has `load_html`, `set_background_color` and `evaluate_javascript`.
+
+Use `Gtk.WidgetPaintable` with `get_renderer().render_texture(...).save_to_png()` to capture widgets or popovers as images for visual checks. Point `app.settings.path` at a scratch location so tests don't overwrite the user's real settings.
+
+## Architecture
+
+**App vs. window responsibilities.** `ViewerApp` holds everything shared by all windows:
+- the Markdown renderer (`self.md`)
+- the persisted `Settings` (a GLib.KeyFile at `~/.config/mdview/settings.ini`)
+- the current color scheme (`self.scheme`)
+- the document font as GObject properties `font-family` (`""` means the default stack, `DEFAULT_FONTS`) and `font-size` (in points). A `notify::` handler on either one saves the settings, updates which font actions are enabled and re-renders every window. The menu's size label follows `font-size` through `bind_property`, not a signal handler, so closed windows don't leak.
+- one `Gio.Menu` of recent files (`recent_menu`), rebuilt on `Gtk.RecentManager` "changed" and shared by every window's Open split button
+
+Each `ViewerWindow` owns:
+- its own file and `Gio.FileMonitor`
+- a `WebKit.WebView` inside a `Gtk.Stack`: an `Adw.StatusPage` while no file is open, the WebView once one is
+
+**Actions.** Style and scheme settings are stateful **app** actions:
+- `app.color-scheme`: `follow` / `light` / `dark`
+- `app.color-scheme-name`: a key of `SCHEMES`
+
+Changing either one calls `restyle_windows()`, which makes every window re-render. A light/dark change also arrives through `Adw.StyleManager` `notify::dark`.
+
+Per-document actions are **win** actions (`win.open`, `win.open-recent` with a URI string target, `win.reload`). This is why the shared recent menu can use `win.open-recent`: GTK resolves it against whichever window shows the menu.
+
+**Light/dark style.** Set it only through `Adw.StyleManager.set_color_scheme()`. Never write `org.gnome.desktop.interface color-scheme`; that setting changes the whole desktop, and an earlier version had that bug.
+
+**Color schemes and page styling.**
+- `SCHEMES` maps each key to a label, a light Pygments style and a dark Pygments style. The variant used follows `StyleManager.get_dark()`.
+- `page_css()` builds the CSS for the page: `BASE_CSS` (a `%`-format string, so a literal `%` must be written `%%`), then Pygments' `.hl` rules, then a final override that keeps code-block backgrounds a translucent tint over the page.
+- `"adwaita"` is special-cased in `page_colors()` to use libadwaita's own view colors. Every other scheme takes the page background and text color from its Pygments style.
+- `update_web_background()` sets the WebView's native background to the same color, so re-renders don't flash white.
+
+**Rendering and reload.**
+- `render()` re-reads the file and builds a complete HTML document. It loads that document with `load_html(html, file_uri)`; passing the file URI as base makes relative images and links resolve.
+- Scroll position survives re-renders: `reload_keep_scroll()` reads `window.scrollY` through `evaluate_javascript`, and the new page scrolls back with an inline `load` script.
+- File monitor events (`CHANGES_DONE_HINT` / `CREATED`) are debounced with a 150 ms timeout. Monitoring the file this way also catches atomic saves, where an editor writes a temp file and renames it over the original.
+- `highlight_code()` is the markdown-it `highlight` hook. It returns a full `<pre class="hl">` block (markdown-it uses output that starts with `<pre` as-is), or `""` to fall back to plain rendering.
+
+**Links.** `on_decide_policy` checks link clicks:
+- An in-page anchor stays in the WebView.
+- A local `.md` file (`MD_SUFFIXES`) loads in the current window.
+- Anything else opens externally through `Gtk.UriLauncher`.
+
+**Header bar (modeled on GNOME Text Editor).**
+- Start: an `Adw.SplitButton` "Open". Its menu is the shared recent-files menu.
+- Title: an `Adw.WindowTitle` showing the file name, with the folder (shortened with `~`) as subtitle.
+- End: a primary `Gtk.MenuButton`. Its popover is a `Gtk.PopoverMenu` built from a `Gio.Menu`. Two menu items carry the `custom` attribute, `"theme"` and `"font-size"`, and `popover.add_child()` fills them with `ThemeSelector` and `FontSizeRow`. `app.choose-font` opens `Gtk.FontDialog.choose_family`, which picks only the family; size has its own actions (`app.font-size-increase` / `-decrease` / `-reset`).
+- `ThemeSelector`'s round buttons are styled by `APP_CSS`, which is loaded once in `do_startup`.
+
+**Menu labels.** `Gio.Menu` labels treat `_` as a mnemonic marker. Pass file names through `menu_label()`, which escapes it.

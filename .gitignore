@@ -1,0 +1,20 @@
+# Local test document, kept out of the repo
+/demo.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Dev tools
+.venv/
+.ruff_cache/
+
+# Editors
+.nvim/
+.vscode/
+.idea/
+*.swp
+*~
