@@ -20,7 +20,8 @@ from pygments.styles import get_style_by_name  # noqa: E402
 from pygments.token import Token  # noqa: E402
 from pygments.util import ClassNotFound  # noqa: E402
 
-APP_ID = "org.example.MdView"
+APP_ID = "io.github.cristianradulescu.MdView"
+PROJECT_URL = "https://github.com/cristianradulescu/mdview"
 MD_PATTERNS = ("*.md", "*.markdown", "*.mdown", "*.mkd")
 MD_SUFFIXES = tuple(p[1:] for p in MD_PATTERNS)
 MAX_RECENT = 10
@@ -531,11 +532,19 @@ class ViewerApp(Adw.Application):
     def do_startup(self):
         Adw.Application.do_startup(self)
 
+        display = Gdk.Display.get_default()
         provider = Gtk.CssProvider()
         provider.load_from_string(APP_CSS)
         Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
+
+        # Running from the source tree: find the app icon in data/icons.
+        # An installed copy finds it in the user's or system's icon theme.
+        icons = os.path.join(os.path.dirname(os.path.realpath(__file__)), "data", "icons")
+        if os.path.isdir(icons):
+            Gtk.IconTheme.get_for_display(display).add_search_path(icons)
+        Gtk.Window.set_default_icon_name(APP_ID)
 
         # Light/dark style for this app only (never touches the desktop setting).
         style = self.settings.get("style", "follow")
@@ -687,9 +696,11 @@ class ViewerApp(Adw.Application):
     def show_about(self, *_):
         Adw.AboutDialog(
             application_name="Markdown Viewer",
-            application_icon="text-x-generic",
+            application_icon=APP_ID,
             version=__version__,
             comments="A minimal Markdown viewer for GNOME",
+            website=PROJECT_URL,
+            issue_url=f"{PROJECT_URL}/issues",
         ).present(self.get_active_window())
 
     def show_shortcuts(self, *_):

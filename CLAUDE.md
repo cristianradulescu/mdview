@@ -12,7 +12,7 @@ mdview is a GNOME Markdown viewer in a single file, `mdview.py`. It uses PyGObje
 make run FILE=demo.md   # demo.md is a local test file, git-ignored; or: python3 mdview.py [file.md ...]; each file opens in its own window
 make check              # py_compile + `ruff check` + `ruff format --check` (creates .venv with ruff on first run)
 make format             # ruff format + ruff check --fix
-make install            # ~/.local/bin/mdview + data/org.example.MdView.desktop
+make install            # ~/.local/bin/mdview + data/io.github.cristianradulescu.MdView.desktop
 ```
 
 Ruff settings live in `pyproject.toml` (line length 100). The code is `ruff format`-ed; run `make format` after editing so `make check` passes.

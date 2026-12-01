@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#62a0ea"/>
+      <stop offset="1" stop-color="#3584e4"/>
+    </linearGradient>
+  </defs>
+  <!-- Tile: darker base for depth, then the face. -->
+  <rect x="16" y="18" width="96" height="100" rx="18" fill="#1a5fb4"/>
+  <rect x="16" y="12" width="96" height="98" rx="18" fill="url(#face)"/>
+  <!-- Markdown mark (CC0, github.com/dcurtis/markdown-mark): "M" and down arrow. -->
+  <g fill="#ffffff" transform="translate(64 61) scale(.42) translate(-107.5 -64)">
+    <path d="M30 98V30h20l20 25 20-25h20v68H90V59L70 84 50 59v39z"/>
+    <path d="M155 98l-30-33h20V30h20v35h20z"/>
+  </g>
+</svg>

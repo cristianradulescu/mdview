@@ -26,7 +26,10 @@ First version.
 - Font picker for the document text and a text size row (8–48 pt), with
   `Ctrl++`, `Ctrl+-` and `Ctrl+0` shortcuts.
 - Empty-window page with an "Open…" button.
-- Keyboard Shortcuts dialog (`Ctrl+?`) and About dialog.
+- Keyboard Shortcuts dialog (`Ctrl+?`) and About dialog, with links to the
+  project's GitHub page and issue tracker.
+- App icon: the Markdown mark on an Adwaita blue tile. `make install`
+  installs it, and the About dialog and app grid show it.
 - Settings saved in `~/.config/mdview/settings.ini`.
 - Project files: `pyproject.toml`, `Makefile` (`run`, `check`, `lint`,
   `format`, `install`, `uninstall`), `.editorconfig`, `.gitignore` and a

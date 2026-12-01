@@ -16,6 +16,11 @@ dependencies = [
     "Pygments",
 ]
 
+[project.urls]
+Homepage = "https://github.com/cristianradulescu/mdview"
+Issues = "https://github.com/cristianradulescu/mdview/issues"
+Changelog = "https://github.com/cristianradulescu/mdview/blob/main/CHANGELOG.md"
+
 [project.gui-scripts]
 mdview = "mdview:main"
 

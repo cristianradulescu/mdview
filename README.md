@@ -69,13 +69,14 @@ make install     # installs to ~/.local; use PREFIX=... for elsewhere
 make uninstall
 ```
 
-This copies the viewer to `~/.local/bin/mdview` and adds a `.desktop` file, so
+This copies the viewer to `~/.local/bin/mdview` and adds a `.desktop` file and
+the app icon, so
 Markdown Viewer shows up in the app grid and in Files' "Open With" menu.
 `~/.local/bin` must be on your `PATH`. To make it the default app for Markdown
 files:
 
 ```bash
-xdg-mime default org.example.MdView.desktop text/markdown
+xdg-mime default io.github.cristianradulescu.MdView.desktop text/markdown
 ```
 
 ## Development

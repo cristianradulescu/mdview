@@ -2,7 +2,8 @@ PYTHON  ?= python3
 PREFIX  ?= $(HOME)/.local
 BINDIR  := $(PREFIX)/bin
 APPDIR  := $(PREFIX)/share/applications
-APP_ID  := org.example.MdView
+ICONDIR := $(PREFIX)/share/icons/hicolor
+APP_ID  := io.github.cristianradulescu.MdView
 VENV    := .venv
 RUFF    := $(VENV)/bin/ruff
 
@@ -36,11 +37,16 @@ format: $(VENV)/.stamp ## Format and auto-fix with ruff
 install: ## Install to ~/.local (override with PREFIX=...)
 	install -Dm755 mdview.py $(DESTDIR)$(BINDIR)/mdview
 	install -Dm644 data/$(APP_ID).desktop $(DESTDIR)$(APPDIR)/$(APP_ID).desktop
+	install -Dm644 data/icons/hicolor/scalable/apps/$(APP_ID).svg \
+		$(DESTDIR)$(ICONDIR)/scalable/apps/$(APP_ID).svg
 	-update-desktop-database -q $(DESTDIR)$(APPDIR)
+	-gtk4-update-icon-cache -q -t -f $(DESTDIR)$(ICONDIR)
 
 uninstall: ## Remove what install added
-	rm -f $(DESTDIR)$(BINDIR)/mdview $(DESTDIR)$(APPDIR)/$(APP_ID).desktop
+	rm -f $(DESTDIR)$(BINDIR)/mdview $(DESTDIR)$(APPDIR)/$(APP_ID).desktop \
+		$(DESTDIR)$(ICONDIR)/scalable/apps/$(APP_ID).svg
 	-update-desktop-database -q $(DESTDIR)$(APPDIR)
+	-gtk4-update-icon-cache -q -t -f $(DESTDIR)$(ICONDIR)
 
 clean: ## Remove caches and build output
 	rm -rf __pycache__ .ruff_cache build dist *.egg-info
