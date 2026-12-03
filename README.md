@@ -18,7 +18,9 @@ changes on disk, so you can keep it open next to your editor while you write.
 - Syntax highlighting for fenced code blocks, using Pygments.
 - [Mermaid](https://mermaid.js.org/) diagrams in ` ```mermaid ` blocks, if
   you install Mermaid (see below). Without it, they show as source.
-- CommonMark, plus tables and strikethrough.
+- CommonMark, plus what GitHub adds: tables, strikethrough, task lists,
+  footnotes, alerts (`> [!NOTE]`, `> [!WARNING]`, ...), links for bare URLs
+  and heading anchors, so `[link](#some-heading)` jumps to the heading.
 - Links to other `.md` files open in the viewer. All other links open in your
   default browser.
 - The style, color scheme, font and text size are saved between sessions.
@@ -28,14 +30,16 @@ changes on disk, so you can keep it open next to your editor while you write.
 Ubuntu 25.10 or newer (tested on 26.04 LTS). Ubuntu 24.04 ships libadwaita
 1.5, which is too old: the viewer needs libadwaita 1.8 or newer.
 
-| Package              | Provides                                   |
-|----------------------|--------------------------------------------|
-| `python3-gi`         | PyGObject, the GTK bindings for Python     |
-| `gir1.2-gtk-4.0`     | GTK 4                                      |
-| `gir1.2-adw-1`       | libadwaita: header bar, dialogs            |
-| `gir1.2-webkit-6.0`  | WebKitGTK 6.0: displays the rendered page  |
-| `python3-markdown-it`| Turning Markdown into HTML                 |
-| `python3-pygments`   | Syntax highlighting                        |
+| Package                   | Provides                                  |
+|---------------------------|-------------------------------------------|
+| `python3-gi`              | PyGObject, the GTK bindings for Python    |
+| `gir1.2-gtk-4.0`          | GTK 4                                     |
+| `gir1.2-adw-1`            | libadwaita: header bar, dialogs           |
+| `gir1.2-webkit-6.0`       | WebKitGTK 6.0: displays the rendered page |
+| `python3-markdown-it`     | Turning Markdown into HTML                |
+| `python3-mdit-py-plugins` | Task lists, footnotes, heading anchors    |
+| `python3-linkify-it`      | Links for bare URLs                       |
+| `python3-pygments`        | Syntax highlighting                       |
 
 ## Installation
 
@@ -43,14 +47,16 @@ Ubuntu 25.10 or newer (tested on 26.04 LTS). Ubuntu 24.04 ships libadwaita
 
 ```bash
 sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-webkit-6.0 \
-                 python3-markdown-it python3-pygments
+                 python3-markdown-it python3-mdit-py-plugins python3-linkify-it \
+                 python3-pygments
 ```
 
 ### 2. Check the setup
 
 ```bash
 python3 -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); \
-gi.require_version('WebKit','6.0'); import markdown_it, pygments; print('OK')"
+gi.require_version('WebKit','6.0'); import markdown_it, mdit_py_plugins, linkify_it, pygments; \
+print('OK')"
 ```
 
 If you get `ValueError: Namespace WebKit not available`, install

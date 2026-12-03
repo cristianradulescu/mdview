@@ -5,6 +5,7 @@ __version__ = "0.1.0"
 
 import html
 import os
+import re
 import sys
 
 import gi
@@ -13,7 +14,12 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, WebKit  # noqa: E402
+from linkify_it import LinkifyIt  # noqa: E402
 from markdown_it import MarkdownIt  # noqa: E402
+from markdown_it.token import Token as MdToken  # noqa: E402
+from mdit_py_plugins.anchors import anchors_plugin  # noqa: E402
+from mdit_py_plugins.footnote import footnote_plugin  # noqa: E402
+from mdit_py_plugins.tasklists import tasklists_plugin  # noqa: E402
 from pygments import highlight as pyg_highlight  # noqa: E402
 from pygments.formatters import HtmlFormatter  # noqa: E402
 from pygments.lexers import get_lexer_by_name  # noqa: E402
@@ -88,6 +94,16 @@ SCHEMES = {
 ADWAITA_PAGE = {False: ("#ffffff", "rgba(0,0,0,.8)"), True: ("#1e1e1e", "#ffffff")}
 LINK_COLOR = {False: "#1c71d8", True: "#78aeed"}
 
+# GitHub alerts: "> [!NOTE]" and friends. Title, light color, dark color.
+ALERTS = {
+    "note": ("Note", "#0969da", "#4493f8"),
+    "tip": ("Tip", "#1a7f37", "#3fb950"),
+    "important": ("Important", "#8250df", "#ab7df8"),
+    "warning": ("Warning", "#9a6700", "#d29922"),
+    "caution": ("Caution", "#d1242f", "#f85149"),
+}
+ALERT_RE = re.compile(rf"\[!({'|'.join(ALERTS)})\][ \t]*(?:\n|$)", re.IGNORECASE)
+
 # Document font: a chosen family goes in front of this fallback stack.
 DEFAULT_FONTS = 'Ubuntu, Cantarell, "Noto Sans", sans-serif'
 DEFAULT_FONT_SIZE = 16.0  # points
@@ -108,6 +124,15 @@ table { border-collapse: collapse; }
 th, td { border: 1px solid rgba(127,127,127,.4); padding: .4em .8em; }
 blockquote { margin-left: 0; padding-left: 1em; border-left: 4px solid rgba(127,127,127,.4);
              opacity: .85; }
+blockquote.alert { opacity: 1; }
+.alert-title { margin-bottom: 0; font-weight: bold; }
+.alert-title + p { margin-top: 0; }
+li.task-list-item { list-style: none; }
+.task-list-item-checkbox { margin: 0 .5em 0 -1.5em; vertical-align: middle; }
+sup { line-height: 0; }
+.footnote-ref a, .footnote-backref { text-decoration: none; }
+.footnotes { font-size: .9em; }
+.footnotes-sep { border: none; border-top: 1px solid rgba(127,127,127,.4); }
 img { max-width: 100%%; }
 a { color: %(link)s; }
 div.mermaid { margin: 1em 0; text-align: center; overflow-x: auto; }
@@ -160,6 +185,61 @@ def highlight_code(code, lang, _attrs):
     return f'<pre class="hl"><code>{pyg_highlight(code, lexer, _FORMATTER)}</code></pre>'
 
 
+class GithubLinkify(LinkifyIt):
+    """Links bare URLs the way GitHub does: with a scheme, starting with
+    "www.", or e-mail addresses. Other bare names stay text: "README.md" and
+    "setup.py" would otherwise become links (.md and .py are domains)."""
+
+    def match(self, text):
+        return [
+            m for m in super().match(text) or [] if m.schema or m.raw.lower().startswith("www.")
+        ]
+
+
+def github_alerts(state):
+    """Core rule, run before inline parsing: a top-level blockquote whose
+    first line is "[!NOTE]" (or TIP, IMPORTANT, WARNING, CAUTION) becomes an
+    alert, with the marker replaced by a title."""
+    tokens = state.tokens
+    for i in reversed(range(len(tokens) - 2)):  # backwards: edits shift what follows
+        tok = tokens[i]
+        if tok.type != "blockquote_open" or tok.level or tokens[i + 1].type != "paragraph_open":
+            continue
+        inline = tokens[i + 2]
+        m = ALERT_RE.match(inline.content)
+        if not m:
+            continue
+        kind = m.group(1).lower()
+        tok.attrSet("class", f"alert alert-{kind}")
+        title = MdToken("html_block", "", 0, level=1, block=True)
+        title.content = f'<p class="alert-title">{ALERTS[kind][0]}</p>\n'
+        inline.content = inline.content[m.end() :]
+        if inline.content:
+            tokens.insert(i + 1, title)
+        else:  # the marker was the whole paragraph
+            tokens[i + 1 : i + 4] = [title]
+
+
+def make_markdown():
+    """CommonMark plus what GitHub adds: tables, strikethrough, task lists,
+    footnotes, alerts, autolinked URLs and heading ids for #anchor links."""
+    md = (
+        MarkdownIt("commonmark", {"highlight": highlight_code, "linkify": True})
+        .enable(["table", "strikethrough", "linkify"])
+        .use(tasklists_plugin)
+        .use(footnote_plugin)
+        .use(anchors_plugin, max_level=6)
+    )
+    md.linkify = GithubLinkify()
+    md.core.ruler.after("block", "github_alerts", github_alerts)
+    # "[1]" every time, as on GitHub: the plugin numbers repeats "[1:1]".
+    md.add_render_rule(
+        "footnote_caption",
+        lambda _self, tokens, idx, _opts, _env: f"[{tokens[idx].meta['id'] + 1}]",
+    )
+    return md
+
+
 def page_colors(scheme, dark):
     """(background, foreground) for the document page."""
     if scheme == "adwaita":
@@ -186,6 +266,12 @@ def page_css(scheme, dark, font_family, font_size):
         "font": css_font_stack(font_family),
         "size": font_size,
     }
+    for kind, (_title, light, dark_color) in ALERTS.items():
+        color = dark_color if dark else light
+        css += (
+            f"blockquote.alert-{kind} {{ border-left-color: {color}; }}"
+            f".alert-{kind} .alert-title {{ color: {color}; }}"
+        )
     style = SCHEMES[scheme][2 if dark else 1]
     # Pygments' own block background is dropped (the rule above wins on
     # specificity), so code blocks are a subtle tint of the page instead.
@@ -652,9 +738,7 @@ class ViewerApp(Adw.Application):
 
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
-        self.md = MarkdownIt("commonmark", {"highlight": highlight_code}).enable(
-            ["table", "strikethrough"]
-        )
+        self.md = make_markdown()
         self.settings = Settings()
         self.scheme = self.settings.get("color-scheme-name", "adwaita")
         if self.scheme not in SCHEMES:

@@ -1,18 +1,18 @@
-<a id="top"></a>
-
 # mdview Markdown Showcase
 
 A test document covering every Markdown element mdview renders: CommonMark,
-plus tables and strikethrough. The last sections check link handling, raw HTML
-safety and syntax the viewer does **not** support yet.
+plus GitHub's extras (tables, strikethrough, task lists, footnotes, alerts,
+bare URLs and heading anchors). The last sections check link handling, raw
+HTML safety and syntax the viewer does **not** support yet.
 
 Jump to: [Headings](#headings) · [Text](#text) · [Lists](#lists) ·
-[Code](#code) · [Tables](#tables) · [Links](#links) · [Images](#images) ·
-[HTML](#html) · [Security](#security) · [Unsupported](#unsupported)
+[Code](#code) · [Tables](#tables) · [GitHub extras](#github-extras) ·
+[Links](#links) · [Images](#images) · [HTML](#raw-html) ·
+[Security](#security-checks) · [Unsupported](#unsupported-syntax)
+
+These links use the ids mdview gives every heading, like GitHub does.
 
 ---
-
-<a id="headings"></a>
 
 ## Headings
 
@@ -30,8 +30,6 @@ Setext heading level 2
 ----------------------
 
 ### Heading with `inline code`, *emphasis* and a [link](https://commonmark.org)
-
-<a id="text"></a>
 
 ## Text
 
@@ -97,8 +95,6 @@ Entities: &copy; &reg; &trade; &mdash; &hellip; &amp; &lt;tag&gt; &#9731; &#x1F6
 
 Unicode: café, naïve, Ελληνικά, Русский, 日本語, 中文, العربية, emoji 🚀✨
 
-<a id="lists"></a>
-
 ## Lists
 
 ### Unordered
@@ -161,8 +157,6 @@ Unicode: café, naïve, Ελληνικά, Русский, 日本語, 中文, ا�
 3. An indented code block inside a list:
 
        indented code in a list item
-
-<a id="code"></a>
 
 ## Code
 
@@ -277,8 +271,6 @@ This line is deliberately long so that it does not fit in the page width and the
     four spaces of indentation
     make an indented code block
 
-<a id="tables"></a>
-
 ## Tables
 
 | Left aligned | Centered | Right aligned |
@@ -303,7 +295,105 @@ A wide table, to check how it fits the page:
 |----------|----------|----------|----------|----------|----------|----------|----------|
 | value    | value    | value    | value    | value    | value    | value    | value    |
 
-<a id="links"></a>
+## GitHub extras
+
+Extensions GitHub adds on top of CommonMark, which mdview renders too.
+
+### Task lists
+
+- [x] Set up the parser
+- [x] Style the alerts
+- [ ] Release the next version
+  - [x] Nested task, checked
+  - [ ] Nested task, unchecked
+- A plain item in the same list keeps its bullet
+
+1. [x] Task items work in ordered lists too
+2. [ ] Like this one
+
+The checkboxes are read-only: clicking them does nothing.
+
+### Alerts
+
+> [!NOTE]
+> Useful information that users should know, even when skimming.
+
+> [!TIP]
+> Helpful advice for doing things better or more easily.
+
+> [!IMPORTANT]
+> Key information users need to know to achieve their goal.
+
+> [!WARNING]
+> Urgent info that needs immediate user attention to avoid problems.
+
+> [!CAUTION]
+> Advises about risks or negative outcomes of certain actions.
+
+> [!note]
+> The marker is case-insensitive, and an alert can hold other blocks:
+>
+> - a list item
+> - another one
+>
+> ```bash
+> make check
+> ```
+
+These stay plain blockquotes:
+
+> [!NOTE] Text on the same line as the marker.
+
+> [!HINT]
+> An unknown alert type.
+
+- > [!TIP]
+  > An alert nested in a list (GitHub doesn't allow nesting either).
+
+### Footnotes
+
+A sentence with a footnote.[^1] Named footnotes are numbered in the order
+they're used,[^named] and a footnote can have several paragraphs.[^long]
+Referring to the first one again[^1] adds a second back-link to it.
+
+Clicking a number jumps to its note at the end of the page, and ↩ jumps back.
+
+[^1]: The footnote text.
+[^named]: This one is written as `[^named]` in the source.
+[^long]: The first paragraph of a longer footnote.
+
+    A second paragraph, indented by four spaces, with `code` and a
+    [link](https://commonmark.org).
+
+### Bare URLs
+
+- https://example.com becomes a link
+- www.gnome.org, without a scheme, becomes a link too
+- someone@example.com becomes a mail link
+- File names such as README.md, setup.py and mdview.py stay plain text, even
+  though `.md` and `.py` are real domain endings
+- Inside code, `https://example.com` stays text
+
+A long unbroken URL, which should wrap instead of widening the page:
+https://example.com/a/very/long/path/that/keeps/going/and/going/without/any/spaces/to/break/on/so/the/viewer/must/wrap/it/somewhere/sensible
+
+### Heading anchors
+
+Every heading gets an id like on GitHub: lowercase, spaces become hyphens and
+punctuation is dropped. Repeated headings get `-1`, `-2` and so on.
+
+| Link | Target id |
+|------|-----------|
+| [Heading with inline code](#heading-with-inline-code-emphasis-and-a-link) | `heading-with-inline-code-emphasis-and-a-link` |
+| [Café & crème](#café--crème) | `café--crème` |
+| [First "Example"](#example) | `example` |
+| [Second "Example"](#example-1) | `example-1` |
+
+#### Café & crème
+
+#### Example
+
+#### Example
 
 ## Links
 
@@ -319,16 +409,18 @@ Click each of these to check where it goes.
 | <https://example.com> | Autolink, opens in the browser |
 | <mailto:someone@example.com> | Opens the mail app |
 | <someone@example.com> | Email autolink, opens the mail app |
+| https://example.com/bare | Bare URL, opens in the browser |
+| www.gnome.org | Bare `www.` URL, opens in the browser |
 | [README.md](README.md) | Relative Markdown link, opens in mdview |
-| [Back to top](#top) | Scrolls within this page |
+| [Back to top](#mdview-markdown-showcase) | Scrolls to the first heading |
+| [GitHub extras](#github-extras) | Scrolls to that section |
+| [Footnote 1](#fn1) | Scrolls to the first footnote |
 | [Makefile](Makefile) | Local non-Markdown file, shown in its folder |
 | [Custom scheme](steam://run/1) | Ignored, nothing happens |
 
 [commonmark]: https://spec.commonmark.org "CommonMark Spec"
 [Collapsed reference]: https://github.com/executablebooks/markdown-it-py
 [Shortcut reference]: https://pygments.org
-
-<a id="images"></a>
 
 ## Images
 
@@ -349,8 +441,6 @@ Broken image (WebKit shows a placeholder box):
 ![This image does not exist](missing-image.png)
 
 [logo]: data:image/png;base64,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
-
-<a id="html"></a>
 
 ## Raw HTML
 
@@ -373,8 +463,6 @@ Hidden content, with **Markdown** inside (it needs blank lines around it).
 
 <!-- This HTML comment must not appear in the rendered page. -->
 
-<a id="security"></a>
-
 ## Security checks
 
 Each line below tries something a document should not be able to do. If the
@@ -392,29 +480,21 @@ are, and no text says "SCRIPT RAN".
 
 <meta http-equiv="refresh" content="1;url=https://example.com">
 
-<a id="unsupported"></a>
-
 ## Unsupported syntax
 
-mdview enables CommonMark plus tables and strikethrough only. These GitHub-style
-extensions show up as plain text:
-
-- [ ] Task list item (unchecked)
-- [x] Task list item (checked)
-
-A sentence with a footnote.[^1]
-
-[^1]: The footnote text.
-
-Bare URL without angle brackets: https://example.com (not turned into a link)
-
-A long unbroken string, which should wrap instead of widening the page:
-https://example.com/a/very/long/path/that/keeps/going/and/going/without/any/spaces/to/break/on/so/the/viewer/must/wrap/it/somewhere/sensible
-
-Heading IDs: `[Headings](#headings)` above only works because this file adds
-`<a id="...">` anchors by hand; headings get no automatic IDs.
+mdview doesn't render these yet. They show up as plain text:
 
 Definition list
-: is not supported either
+: is not supported
 
-[Back to top](#top)
+Math: $e^{i\pi} + 1 = 0$ and
+
+$$
+\int_0^1 x^2 \, dx = \frac{1}{3}
+$$
+
+Emoji shortcodes: :rocket: :tada:
+
+Mentions and issue references: @someone, #123
+
+[Back to top](#mdview-markdown-showcase)

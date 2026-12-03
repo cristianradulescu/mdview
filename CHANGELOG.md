@@ -12,6 +12,11 @@ First version.
 ### Added
 
 - Markdown rendering with CommonMark, tables and strikethrough.
+- GitHub-flavored extras: task lists (`- [ ]` / `- [x]`), footnotes (`[^1]`),
+  alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`),
+  links for bare URLs (with a scheme, starting with `www.`, or e-mail
+  addresses) and heading anchors, so `[link](#some-heading)` jumps to the
+  heading. Needs `python3-mdit-py-plugins` and `python3-linkify-it`.
 - Syntax highlighting for fenced code blocks, using Pygments.
 - Mermaid diagrams in ` ```mermaid ` blocks, drawn with Mermaid's light or
   dark theme. Mermaid isn't bundled: install it globally with npm, or for the viewer only. Until then, diagrams

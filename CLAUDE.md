@@ -4,12 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-mdview is a GNOME Markdown viewer in a single file, `mdview.py`. It uses PyGObject with GTK 4, libadwaita (1.8+) and WebKitGTK 6.0, plus markdown-it-py and Pygments. There is no build step and no test suite. `README.md` lists the Ubuntu packages needed and how to install them. Ubuntu is the only supported target; it needs 25.10 or newer, for libadwaita 1.8.
+mdview is a GNOME Markdown viewer in a single file, `mdview.py`. It uses PyGObject with GTK 4, libadwaita (1.8+) and WebKitGTK 6.0, plus markdown-it-py (with mdit-py-plugins and linkify-it-py) and Pygments. There is no build step and no test suite. `README.md` lists the Ubuntu packages needed and how to install them. Ubuntu is the only supported target; it needs 25.10 or newer, for libadwaita 1.8.
 
 ## Commands
 
 ```bash
-make run FILE=demo.md   # demo.md is a local test file, git-ignored; or: python3 mdview.py [file.md ...]; each file opens in its own window
+make run FILE=demo.md   # demo.md showcases every element mdview renders (extend it with new syntax); or: python3 mdview.py [file.md ...]; each file opens in its own window
 make check              # py_compile + `ruff check` + `ruff format --check` (creates .venv with ruff on first run)
 make format             # ruff format + ruff check --fix
 make install            # ~/.local/bin/mdview + data/io.github.cristianradulescu.MdView.desktop
@@ -60,6 +60,7 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 - Scroll position survives re-renders: `reload_keep_scroll()` reads `window.scrollY` through `evaluate_javascript`, `render()` stores it in `self.scroll_to`, and `on_load_changed` scrolls back on `LoadEvent.FINISHED`.
 - Documents are untrusted (downloaded READMEs). The WebView runs with `enable_javascript_markup=False`, so `<script>`, `on*=` handlers and `javascript:` URLs in the page never run, while the app's own `evaluate_javascript()` calls still do. Don't put `<script>` tags in the generated HTML; they won't run. Raw HTML in Markdown is otherwise allowed. `PAGE_CSP` additionally blocks plugins, forms and `<base>`.
 - File monitor events (`CHANGES_DONE_HINT` / `CREATED`) are debounced with a 150 ms timeout. Monitoring the file this way also catches atomic saves, where an editor writes a temp file and renames it over the original.
+- `make_markdown()` builds the parser: CommonMark plus GitHub's extras. Tables, strikethrough and linkify are markdown-it rules. Task lists, footnotes and heading ids (`anchors_plugin`) come from mdit-py-plugins. Alerts (`> [!NOTE]` …) are our own core rule, `github_alerts()`: it runs before inline parsing, adds `alert alert-<kind>` to a top-level blockquote and swaps the marker line for an `html_block` title. Their colors come from `ALERTS` and are added in `page_css()`. `GithubLinkify` keeps only bare URLs with a scheme or starting with `www.` (and e-mail addresses): plain fuzzy domains would turn `README.md` into a link, since `.md` is a TLD.
 - `highlight_code()` is the markdown-it `highlight` hook. It returns a full `<pre class="hl">` block (markdown-it uses output that starts with `<pre` as-is), or `""` to fall back to plain rendering.
 
 **Mermaid diagrams.** The library is not bundled; `ViewerApp.mermaid_script()` looks for `mermaid/dist/mermaid.min.js` under `MERMAID_PATHS` (npm locations) on every render, and caches it as a `WebKit.UserScript` keyed by path and mtime.
