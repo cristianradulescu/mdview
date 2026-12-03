@@ -16,6 +16,8 @@ changes on disk, so you can keep it open next to your editor while you write.
 - Live reload that keeps your scroll position. It also catches the atomic saves
   that Neovim and most other editors do.
 - Syntax highlighting for fenced code blocks, using Pygments.
+- [Mermaid](https://mermaid.js.org/) diagrams in ` ```mermaid ` blocks, if
+  you install Mermaid (see below). Without it, they show as source.
 - CommonMark, plus tables and strikethrough.
 - Links to other `.md` files open in the viewer. All other links open in your
   default browser.
@@ -62,7 +64,27 @@ python3 mdview.py notes.md      # open a file directly
 python3 mdview.py a.md b.md     # each file opens in its own window
 ```
 
-### 4. Optional: add it to your system
+### 4. Optional: Mermaid diagrams
+
+Mermaid isn't bundled. To draw ` ```mermaid ` blocks, install it globally
+with npm, following Mermaid's
+[installation guide](https://mermaid.js.org/intro/getting-started.html#_5-adding-mermaid-as-a-dependency)
+(add `-g` to its `npm install` command). The viewer looks for it in
+`/usr/local/lib/node_modules` and `/usr/lib/node_modules`.
+
+To install it for the viewer only, without root:
+
+```bash
+npm install --prefix ~/.local/share/mdview mermaid
+```
+
+Without Mermaid, a
+document with diagrams shows them as source, with a banner that explains how
+to install it. After installing, reload the document (`Ctrl+R`).
+Diagrams use Mermaid's own light and dark themes. Mermaid runs in strict
+security mode, so diagram labels can't add scripts or `click` handlers.
+
+### 5. Optional: add it to your system
 
 ```bash
 make install     # installs to ~/.local; use PREFIX=... for elsewhere

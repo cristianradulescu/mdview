@@ -13,6 +13,10 @@ First version.
 
 - Markdown rendering with CommonMark, tables and strikethrough.
 - Syntax highlighting for fenced code blocks, using Pygments.
+- Mermaid diagrams in ` ```mermaid ` blocks, drawn with Mermaid's light or
+  dark theme. Mermaid isn't bundled: install it globally with npm, or for the viewer only. Until then, diagrams
+  show as source and a banner explains how to install it. A diagram with a
+  syntax error shows as source with Mermaid's error message.
 - Live reload when the file changes on disk, keeping the scroll position.
   Atomic saves (write a temporary file, then rename it) are caught too.
 - Links to other Markdown files open in the viewer; all other links open in

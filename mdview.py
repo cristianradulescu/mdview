@@ -3,6 +3,7 @@
 
 __version__ = "0.1.0"
 
+import html
 import os
 import sys
 
@@ -30,6 +31,49 @@ MAX_RECENT = 10
 EXTERNAL_SCHEMES = ("http", "https", "mailto")
 # Extra layer on top of the policy handler: no plugins, forms or <base>.
 PAGE_CSP = "object-src 'none'; form-action 'none'; base-uri 'none'"
+
+# Mermaid isn't bundled: the user installs it with npm if they want diagrams.
+# Found in a global npm install, or in one just for mdview (MERMAID_INSTALL).
+MERMAID_DOCS = "https://mermaid.js.org/intro/getting-started.html#_5-adding-mermaid-as-a-dependency"
+MERMAID_INSTALL = "npm install --prefix ~/.local/share/mdview mermaid"
+MERMAID_PATHS = [
+    os.path.join(GLib.get_user_data_dir(), "mdview", "node_modules"),
+    "/usr/local/lib/node_modules",
+    "/usr/lib/node_modules",
+]
+MERMAID_JS = os.path.join("mermaid", "dist", "mermaid.min.js")
+# Script world the library runs in, apart from the page. A world only keeps its
+# globals while a UserScript holds it, so the library is injected as one.
+MERMAID_WORLD = "mdview"
+# Runs in MERMAID_WORLD once the page (and with it the library) has loaded.
+# Each diagram's source is replaced by its SVG; a broken one stays as source
+# with the parser's message under it. Then the saved scroll position is restored.
+MERMAID_RUN = """
+mermaid.initialize({startOnLoad: false, securityLevel: "strict", theme,
+                    suppressErrorRendering: true});
+const blocks = document.querySelectorAll("pre.mermaid");
+for (const [i, pre] of blocks.entries()) {
+  try {
+    const {svg} = await mermaid.render(`mdview-mermaid-${i}`, pre.textContent);
+    const div = document.createElement("div");
+    div.className = "mermaid";
+    div.innerHTML = svg;
+    pre.replaceWith(div);
+  } catch (e) {
+    const note = document.createElement("p");
+    note.className = "mermaid-error";
+    note.textContent = `Mermaid: ${e?.message ?? e}`;
+    pre.classList.add("failed");
+    pre.after(note);
+  }
+}
+if (y) scrollTo(0, y);
+"""
+# Added to the page while diagrams are pending, so their source doesn't flash.
+MERMAID_PENDING_CSS = "pre.mermaid:not(.failed) { visibility: hidden; }"
+MERMAID_SHOW_SOURCE = (
+    'for (const p of document.querySelectorAll("pre.mermaid")) p.classList.add("failed")'
+)
 
 # Color schemes, like GNOME Text Editor's: each one has a light and a dark
 # variant (Pygments style names), picked by the current light/dark style.
@@ -66,10 +110,15 @@ blockquote { margin-left: 0; padding-left: 1em; border-left: 4px solid rgba(127,
              opacity: .85; }
 img { max-width: 100%%; }
 a { color: %(link)s; }
+div.mermaid { margin: 1em 0; text-align: center; overflow-x: auto; }
+.mermaid-error { margin-top: -.5em; font-family: monospace; font-size: .8em; line-height: 1.4;
+                 color: #e01b24; white-space: pre-wrap; }
 """
 
-# GTK styling for the light/dark/follow circles, adapted from GNOME Text Editor.
+# GTK styling for the light/dark/follow circles, adapted from GNOME Text Editor,
+# and for the command in the Mermaid install dialog.
 APP_CSS = """
+.command { padding: 9px 12px; }
 .theme-selector { margin: 9px; }
 .theme-selector checkbutton {
   padding: 1px; min-width: 44px; min-height: 44px;
@@ -99,6 +148,8 @@ _FORMATTER = HtmlFormatter(nowrap=True)
 def highlight_code(code, lang, _attrs):
     """Called by markdown-it for every fenced block. Returning "" falls back
     to the plain <pre><code> rendering (e.g. no language or unknown one)."""
+    if lang == "mermaid":  # source until (and unless) Mermaid draws it
+        return f'<pre class="mermaid">{html.escape(code)}</pre>'
     if not lang:
         return ""
     try:
@@ -143,6 +194,10 @@ def page_css(scheme, dark, font_family, font_size):
         + HtmlFormatter(style=style).get_style_defs(".hl")
         + "pre.hl { background: rgba(127,127,127,.12); }"
     )
+
+
+def has_mermaid(tokens):
+    return any(t.type == "fence" and t.info.split()[:1] == ["mermaid"] for t in tokens)
 
 
 def menu_label(text):
@@ -298,6 +353,14 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.web.connect("load-changed", self.on_load_changed)
         self.expect_load = False  # set by render(), lets that one load through
         self.scroll_to = 0  # restored once the rendered page finishes loading
+        self.mermaid = None  # the library's UserScript, if this page has diagrams
+        self.load_serial = 0  # tells a finished Mermaid run whether its page is current
+
+        self.mermaid_banner = Adw.Banner(
+            title="Mermaid is not installed, so diagrams are shown as source",
+            button_label="How to Install",
+        )
+        self.mermaid_banner.connect("button-clicked", lambda *_: self.show_mermaid_help())
 
         empty = Adw.StatusPage(
             icon_name="text-x-generic-symbolic",
@@ -319,6 +382,7 @@ class ViewerWindow(Adw.ApplicationWindow):
 
         view = Adw.ToolbarView()
         view.add_top_bar(header)
+        view.add_top_bar(self.mermaid_banner)
         view.set_content(self.stack)
         self.set_content(view)
         self.update_web_background()
@@ -429,11 +493,21 @@ class ViewerWindow(Adw.ApplicationWindow):
             text = data.decode("utf-8", errors="replace")
         except GLib.Error as e:
             text = f"**Could not read file:** {e.message}"
-        body = self.md.render(text)
+        tokens = self.md.parse(text)
+        body = self.md.renderer.render(tokens, self.md.options, {})
         app = self.get_application()
         css = page_css(
             app.scheme, Adw.StyleManager.get_default().get_dark(), app.font_family, app.font_size
         )
+        diagrams = has_mermaid(tokens)
+        self.mermaid = app.mermaid_script() if diagrams else None
+        self.mermaid_banner.set_revealed(diagrams and not self.mermaid)
+        # The library loads with the page, and only on pages with diagrams.
+        scripts = self.web.get_user_content_manager()
+        scripts.remove_all_scripts()
+        if self.mermaid:
+            scripts.add_script(self.mermaid)
+            css += MERMAID_PENDING_CSS
         html = (
             f"<!doctype html><html><head><meta charset='utf-8'>"
             f'<meta http-equiv="Content-Security-Policy" content="{PAGE_CSP}">'
@@ -441,13 +515,77 @@ class ViewerWindow(Adw.ApplicationWindow):
         )
         self.scroll_to = scroll_y
         self.expect_load = True
+        self.load_serial += 1
         self.web.load_html(html, self.file.get_uri())
 
     def on_load_changed(self, web, event):
-        if event == WebKit.LoadEvent.FINISHED and self.scroll_to:
+        if event != WebKit.LoadEvent.FINISHED:
+            return
+        if self.mermaid:
+            self.run_mermaid()
+        elif self.scroll_to:
             script = f"scrollTo(0, {int(self.scroll_to)})"
             web.evaluate_javascript(script, -1, None, None, None, None, None)
-            self.scroll_to = 0
+        self.scroll_to = 0
+
+    def run_mermaid(self):
+        """Draw the page's diagrams, then restore the scroll position (the
+        diagrams change the page height). The library was injected into the
+        "mdview" script world by render(), apart from anything in the page."""
+        dark = Adw.StyleManager.get_default().get_dark()
+        args = GLib.Variant(
+            "a{sv}",
+            {
+                "theme": GLib.Variant.new_string("dark" if dark else "default"),
+                "y": GLib.Variant.new_double(self.scroll_to),
+            },
+        )
+        self.web.call_async_javascript_function(
+            MERMAID_RUN,
+            -1,
+            args,
+            MERMAID_WORLD,
+            None,
+            None,
+            self.on_mermaid_done,
+            self.load_serial,
+        )
+
+    def on_mermaid_done(self, web, result, serial):
+        try:
+            web.call_async_javascript_function_finish(result)
+        except GLib.Error as e:
+            self.mermaid_failed(serial, e)
+
+    def mermaid_failed(self, serial, error):
+        if serial != self.load_serial:
+            return  # the page was replaced while diagrams were drawing
+        print(f"mdview: Mermaid failed: {error.message}", file=sys.stderr)
+        # Show the source rather than leave the blocks hidden.
+        self.web.evaluate_javascript(MERMAID_SHOW_SOURCE, -1, None, None, None, None, None)
+
+    def show_mermaid_help(self):
+        command = Gtk.Label(
+            label=MERMAID_INSTALL,
+            wrap=True,
+            css_classes=["monospace", "card", "command"],
+            margin_top=6,
+        )
+        dialog = Adw.AlertDialog(
+            heading="Install Mermaid",
+            body=f'Install Mermaid globally with npm, as in <a href="{MERMAID_DOCS}">its '
+            "installation guide</a>, or for Markdown Viewer only with the command below. "
+            "Then reload the document.",
+            body_use_markup=True,
+            extra_child=command,
+            prefer_wide_layout=True,
+        )
+        dialog.add_response("close", "_Close")
+        dialog.add_response("copy", "C_opy Command")
+        dialog.set_default_response("copy")
+        dialog.set_response_appearance("copy", Adw.ResponseAppearance.SUGGESTED)
+        dialog.connect("response::copy", lambda *_: self.get_clipboard().set(MERMAID_INSTALL))
+        dialog.present(self)
 
     def on_file_changed(self, _monitor, _file, _other, event):
         if event in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED):
@@ -528,6 +666,36 @@ class ViewerApp(Adw.Application):
             size = DEFAULT_FONT_SIZE
         self.font_size = min(max(size, MIN_FONT_SIZE), MAX_FONT_SIZE)
         self.recent_menu = Gio.Menu()
+        self.mermaid = (None, None, None)  # (path, mtime, UserScript) once found
+
+    def mermaid_script(self):
+        """The Mermaid library as a script for the "mdview" world, or None if
+        it isn't installed. Looked up on every render, so installing it and
+        reloading is enough."""
+        for root in MERMAID_PATHS:
+            path = os.path.join(root, MERMAID_JS)
+            try:
+                mtime = os.stat(path).st_mtime
+            except OSError:
+                continue
+            if self.mermaid[:2] != (path, mtime):
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        source = f.read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                # Mermaid would draw on page load by itself, with its defaults.
+                script = WebKit.UserScript.new_for_world(
+                    source + "\n;mermaid.initialize({startOnLoad: false});",
+                    WebKit.UserContentInjectedFrames.TOP_FRAME,
+                    WebKit.UserScriptInjectionTime.END,
+                    MERMAID_WORLD,
+                    None,
+                    None,
+                )
+                self.mermaid = (path, mtime, script)
+            return self.mermaid[2]
+        return None
 
     def do_startup(self):
         Adw.Application.do_startup(self)
