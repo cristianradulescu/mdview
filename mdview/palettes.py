@@ -1,4 +1,4 @@
-"""Color schemes and the CSS of the rendered page."""
+"""Color palettes and the CSS of the rendered page."""
 
 from pygments.formatters import HtmlFormatter
 from pygments.style import Style
@@ -108,18 +108,33 @@ def catppuccin_style(flavor):
     )
 
 
-# Color schemes, like GNOME Text Editor's: each one has a light and a dark
-# variant (Pygments style names or Style classes), picked by the current
-# light/dark style. "Adwaita" keeps the page in libadwaita colors and only
-# styles code blocks.
-SCHEMES = {
-    "adwaita": ("Adwaita", "default", "native"),
-    "catppuccin": ("Catppuccin", catppuccin_style("latte"), catppuccin_style("mocha")),
-    "solarized": ("Solarized", "solarized-light", "solarized-dark"),
-    "gruvbox": ("Gruvbox", "gruvbox-light", "gruvbox-dark"),
-    "paraiso": ("Paraíso", "paraiso-light", "paraiso-dark"),
-    "stata": ("Stata", "stata-light", "stata-dark"),
+# Color palettes: key -> (label, Pygments style name or Style class, dark).
+# The light style uses one of the light palettes and the dark style one of the
+# dark ones; each style remembers its own. Keys are also CSS class names.
+# The Adwaita palettes keep the page in libadwaita colors and only style code.
+PALETTES = {
+    "adwaita": ("Adwaita", "default", False),
+    "adwaita-dark": ("Adwaita Dark", "native", True),
+    "catppuccin-latte": ("Catppuccin Latte", catppuccin_style("latte"), False),
+    "catppuccin-mocha": ("Catppuccin Mocha", catppuccin_style("mocha"), True),
+    "dracula": ("Dracula", "dracula", True),
+    "friendly": ("Friendly", "friendly", False),
+    "github-dark": ("GitHub Dark", "github-dark", True),
+    "gruvbox-light": ("Gruvbox Light", "gruvbox-light", False),
+    "gruvbox-dark": ("Gruvbox Dark", "gruvbox-dark", True),
+    "monokai": ("Monokai", "monokai", True),
+    "nord": ("Nord", "nord", True),
+    "one-dark": ("One Dark", "one-dark", True),
+    "paraiso-light": ("Paraíso Light", "paraiso-light", False),
+    "paraiso-dark": ("Paraíso Dark", "paraiso-dark", True),
+    "solarized-light": ("Solarized Light", "solarized-light", False),
+    "solarized-dark": ("Solarized Dark", "solarized-dark", True),
+    "stata-light": ("Stata Light", "stata-light", False),
+    "stata-dark": ("Stata Dark", "stata-dark", True),
+    "tango": ("Tango", "tango", False),
+    "xcode": ("Xcode", "xcode", False),
 }
+DEFAULT_PALETTE = {False: "adwaita", True: "adwaita-dark"}
 ADWAITA_PAGE = {False: ("#ffffff", "rgba(0,0,0,.8)"), True: ("#1e1e1e", "#ffffff")}
 LINK_COLOR = {False: "#1c71d8", True: "#78aeed"}
 
@@ -160,17 +175,22 @@ div.mermaid { margin: 1em 0; text-align: center; overflow-x: auto; }
 """
 
 
-def scheme_style(scheme, dark):
-    """The Pygments Style class for a scheme's light or dark variant."""
-    style = SCHEMES[scheme][2 if dark else 1]
+def is_dark(palette):
+    return PALETTES[palette][2]
+
+
+def palette_style(palette):
+    """The palette's Pygments Style class."""
+    style = PALETTES[palette][1]
     return get_style_by_name(style) if isinstance(style, str) else style
 
 
-def page_colors(scheme, dark):
+def page_colors(palette):
     """(background, foreground) for the document page."""
-    if scheme == "adwaita":
+    dark = is_dark(palette)
+    if palette in DEFAULT_PALETTE.values():  # Adwaita
         return ADWAITA_PAGE[dark]
-    style = scheme_style(scheme, dark)
+    style = palette_style(palette)
     fg = style.style_for_token(Token.Text)["color"]
     return style.background_color, f"#{fg}" if fg else ADWAITA_PAGE[dark][1]
 
@@ -182,8 +202,9 @@ def css_font_stack(family):
     return f'"{quoted}", {DEFAULT_FONTS}'
 
 
-def page_css(scheme, dark, font_family, font_size):
-    bg, fg = page_colors(scheme, dark)
+def page_css(palette, font_family, font_size):
+    dark = is_dark(palette)
+    bg, fg = page_colors(palette)
     css = BASE_CSS % {
         "scheme": "dark" if dark else "light",
         "bg": bg,
@@ -198,7 +219,7 @@ def page_css(scheme, dark, font_family, font_size):
             f"blockquote.alert-{kind} {{ border-left-color: {color}; }}"
             f".alert-{kind} .alert-title {{ color: {color}; }}"
         )
-    style = scheme_style(scheme, dark)
+    style = palette_style(palette)
     # Pygments' own block background is dropped (the rule above wins on
     # specificity), so code blocks are a subtle tint of the page instead.
     return (

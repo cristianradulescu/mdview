@@ -33,18 +33,19 @@ Use `Gtk.WidgetPaintable` with `get_renderer().render_texture(...).save_to_png()
 - `app.py`: `ViewerApp` (shared state, app actions, font, recent files, About and Shortcuts dialogs) and `main()`.
 - `window.py`: `ViewerWindow` (header bar, rendering, reload, Mermaid run, link policy), plus `MD_SUFFIXES`, `EXTERNAL_SCHEMES` and `PAGE_CSP`.
 - `markdown.py`: `make_markdown()`, `github_alerts()`, `GithubLinkify`, `highlight_code()`, `ALERTS`.
-- `palettes.py`: `SCHEMES`, the Catppuccin styles, `BASE_CSS`, font constants, `page_colors()` and `page_css()`.
+- `palettes.py`: `PALETTES`, the Catppuccin styles, `BASE_CSS`, font constants, `page_colors()` and `page_css()`.
+- `palette_dialog.py`: `PaletteDialog` and its `PaletteCard`s.
 - `mermaid.py`: the `MERMAID_*` constants and `has_mermaid()`.
 - `settings.py`: `Settings`. `widgets.py`: `ThemeSelector`, `FontSizeRow` and `APP_CSS`.
 
-Imports only go one way: `app` → `window` → `widgets` / `palettes` / `mermaid` → `markdown`. `window` never imports `app`; it reaches the app through `self.get_application()`.
+Imports only go one way: `app` → `window` / `palette_dialog` → `widgets` / `palettes` / `mermaid` → `markdown`. `window` never imports `app`; it reaches the app through `self.get_application()`.
 
 ## Architecture
 
 **App vs. window responsibilities.** `ViewerApp` holds everything shared by all windows:
 - the Markdown renderer (`self.md`)
 - the persisted `Settings` (a GLib.KeyFile at `~/.config/mdview/settings.ini`)
-- the current color scheme (`self.scheme`)
+- one palette per style, `self.palettes` (`{dark: key}`); `self.palette` is the one for the current style
 - the document font as GObject properties `font-family` (`""` means the default stack, `DEFAULT_FONTS`) and `font-size` (in points). A `notify::` handler on either one saves the settings, updates which font actions are enabled and re-renders every window. The menu's size label follows `font-size` through `bind_property`, not a signal handler, so closed windows don't leak.
 - one `Gio.Menu` of recent files (`recent_menu`), rebuilt on `Gtk.RecentManager` "changed" and shared by every window's Open split button
 
@@ -52,21 +53,22 @@ Each `ViewerWindow` owns:
 - its own file and `Gio.FileMonitor`
 - a `WebKit.WebView` inside a `Gtk.Stack`: an `Adw.StatusPage` while no file is open, the WebView once one is
 
-**Actions.** Style and scheme settings are stateful **app** actions:
+**Actions.** Style and palette are stateful **app** actions:
 - `app.color-scheme`: `follow` / `light` / `dark`
-- `app.color-scheme-name`: a key of `SCHEMES`
+- `app.palette`: a key of `PALETTES`. Its state is always the current style's palette. Changing it stores the key for the style it belongs to (settings `palette-light` / `palette-dark`). On `Adw.StyleManager` `notify::dark`, `on_dark_changed()` sets the state to the other style's palette.
 
-Changing either one calls `restyle_windows()`, which makes every window re-render. A light/dark change also arrives through `Adw.StyleManager` `notify::dark`.
+Both end in `restyle_windows()`, which makes every window re-render.
 
 Per-document actions are **win** actions (`win.open`, `win.open-recent` with a URI string target, `win.reload`). This is why the shared recent menu can use `win.open-recent`: GTK resolves it against whichever window shows the menu.
 
 **Light/dark style.** Set it only through `Adw.StyleManager.set_color_scheme()`. Never write `org.gnome.desktop.interface color-scheme`; that setting changes the whole desktop, and an earlier version had that bug.
 
-**Color schemes and page styling.**
-- `SCHEMES` maps each key to a label, a light Pygments style and a dark Pygments style (a style name, or a `Style` class such as the Catppuccin ones built by `catppuccin_style()`; `scheme_style()` resolves either). The variant used follows `StyleManager.get_dark()`.
+**Palettes and page styling.**
+- `PALETTES` maps each key to a label, a Pygments style (a style name, or a `Style` class such as the Catppuccin ones built by `catppuccin_style()`; `palette_style()` resolves either) and whether it is dark. Keys double as CSS class names. Each style only uses palettes of its own kind; `DEFAULT_PALETTE` gives the Adwaita one for each.
 - `page_css()` builds the CSS for the page: `BASE_CSS` (a `%`-format string, so a literal `%` must be written `%%`), then Pygments' `.hl` rules, then a final override that keeps code-block backgrounds a translucent tint over the page.
-- `"adwaita"` is special-cased in `page_colors()` to use libadwaita's own view colors. Every other scheme takes the page background and text color from its Pygments style.
+- The Adwaita palettes are special-cased in `page_colors()` to use libadwaita's own view colors. Every other palette takes the page background and text color from its Pygments style.
 - `update_web_background()` sets the WebView's native background to the same color, so re-renders don't flash white.
+- `PaletteDialog` (`app.choose-palette`, "Palette…" in the main menu) is an `Adw.Dialog` with one `Gtk.FlowBox` of `PaletteCard`s per style in a `Gtk.Stack`, switched on `notify::dark`. A card is a `Gtk.ToggleButton` on `app.palette` with its key as target, so GTK keeps the checked card in sync. Its sample is Pango markup from Pygments tokens (`sample_markup()`), not a WebView. The card colors and swatches are CSS built from every palette by `load_css()`, once, on first open.
 
 **Rendering and reload.**
 - `render()` re-reads the file and builds a complete HTML document. It loads that document with `load_html(html, file_uri)`; passing the file URI as base makes relative images and links resolve.
@@ -80,7 +82,7 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 - `highlight_code()` turns a `mermaid` fence into `<pre class="mermaid">` holding the escaped source; that is also the fallback when Mermaid is missing, in which case `render()` reveals the window's `Adw.Banner` (its button opens a dialog linking Mermaid's install guide, with the mdview-only command `MERMAID_INSTALL`).
 - When the page has diagrams and the library is found, `render()` adds the library to the WebView's `UserContentManager` (removed again for every other page) and `MERMAID_PENDING_CSS` to hide the source until it's drawn.
 - Everything runs in the `MERMAID_WORLD` script world, apart from the page. A named world only keeps its globals while a `UserScript` holds it: a library loaded with `evaluate_javascript` alone would be gone by the next call. The library would also draw on load by itself, so the user script ends with `startOnLoad: false`.
-- On `LoadEvent.FINISHED`, `run_mermaid()` calls `MERMAID_RUN` with `call_async_javascript_function` (it awaits the promise): `securityLevel: "strict"`, theme `default` or `dark` (stock Mermaid themes, not the page's color scheme), each `pre` replaced by a `div.mermaid` with the SVG, or marked `.failed` with a `.mermaid-error` note. The scroll position is restored there, after the page height has changed. `load_serial` lets a late callback tell whether its page is still the current one.
+- On `LoadEvent.FINISHED`, `run_mermaid()` calls `MERMAID_RUN` with `call_async_javascript_function` (it awaits the promise): `securityLevel: "strict"`, theme `default` or `dark` (stock Mermaid themes, not the page's palette), each `pre` replaced by a `div.mermaid` with the SVG, or marked `.failed` with a `.mermaid-error` note. The scroll position is restored there, after the page height has changed. `load_serial` lets a late callback tell whether its page is still the current one.
 
 **Links and navigation.** `on_decide_policy` denies by default. The only navigations allowed in the WebView are the single load that `render()` flags with `self.expect_load`, and `#anchor` clicks within the current file. Meta refresh, forms, iframes and new windows are all ignored. Link clicks go to `open_link()`:
 - A local `.md` file (`MD_SUFFIXES`) loads in the current window.
@@ -91,7 +93,7 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 **Header bar (modeled on GNOME Text Editor).**
 - Start: an `Adw.SplitButton` "Open". Its menu is the shared recent-files menu.
 - Title: an `Adw.WindowTitle` showing the file name, with the folder (shortened with `~`) as subtitle.
-- End: a primary `Gtk.MenuButton`. Its popover is a `Gtk.PopoverMenu` built from a `Gio.Menu`. Two menu items carry the `custom` attribute, `"theme"` and `"font-size"`, and `popover.add_child()` fills them with `ThemeSelector` and `FontSizeRow`. `app.choose-font` opens `Gtk.FontDialog.choose_family`, which picks only the family; size has its own actions (`app.font-size-increase` / `-decrease` / `-reset`).
+- End: a primary `Gtk.MenuButton`. Its popover is a `Gtk.PopoverMenu` built from a `Gio.Menu`. Two menu items carry the `custom` attribute, `"theme"` (followed by "Palette…") and `"font-size"`, and `popover.add_child()` fills them with `ThemeSelector` and `FontSizeRow`. `app.choose-font` opens `Gtk.FontDialog.choose_family`, which picks only the family; size has its own actions (`app.font-size-increase` / `-decrease` / `-reset`).
 - `ThemeSelector`'s round buttons are styled by `APP_CSS`, which is loaded once in `do_startup`.
 
 **Menu labels.** `Gio.Menu` labels treat `_` as a mnemonic marker. Pass file names through `menu_label()`, which escapes it.

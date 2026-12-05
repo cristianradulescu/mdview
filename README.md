@@ -9,10 +9,12 @@ changes on disk, so you can keep it open next to your editor while you write.
 - A header bar like GNOME Text Editor's:
   - **Open** split button. The arrow lists your recent Markdown files.
   - The window title shows the file name and its folder.
-  - The **main menu** lets you pick a light, dark or follow-system style, and a
-    color scheme (Adwaita, Catppuccin, Solarized, Gruvbox, Paraíso, Stata).
-    Each scheme has a light and a dark version. It also has a text size row
-    (− 16 pt +) and a font picker for the document text.
+  - The **main menu** lets you pick a light, dark or follow-system style, and
+    opens the **Palette** dialog, which previews each color palette with a
+    code sample. The light and the dark style each keep their own palette
+    (Catppuccin Latte and Mocha, Dracula, Nord, Solarized, Gruvbox and more).
+    The menu also has a text size row (− 16 pt +) and a font picker for the
+    document text.
 - Live reload that keeps your scroll position. It also catches the atomic saves
   that Neovim and most other editors do.
 - Syntax highlighting for fenced code blocks, using Pygments.
@@ -23,7 +25,8 @@ changes on disk, so you can keep it open next to your editor while you write.
   and heading anchors, so `[link](#some-heading)` jumps to the heading.
 - Links to other `.md` files open in the viewer. All other links open in your
   default browser.
-- The style, color scheme, font and text size are saved between sessions.
+- The style, the palette of each style, the font and the text size are saved
+  between sessions.
 
 ## Requirements
 
@@ -142,16 +145,18 @@ Your settings are saved in `~/.config/mdview/settings.ini`:
 ```ini
 [main]
 style=follow              # follow | light | dark
-color-scheme-name=adwaita # adwaita | catppuccin | solarized | gruvbox | paraiso | stata
+palette-light=adwaita     # a light palette, e.g. catppuccin-latte, solarized-light
+palette-dark=adwaita-dark # a dark palette, e.g. catppuccin-mocha, dracula, nord
 font=                     # font family name; empty = default (Ubuntu, Cantarell, …)
 font-size=16              # points, 8–48
 ```
 
 You can change all of these from the main menu, so you don't need to edit this
-file. The font setting applies to the document text. Code blocks keep a
+file. Palette names are the keys of `PALETTES` in `mdview/palettes.py`. The font setting applies to the document text. Code blocks keep a
 monospace font, but they follow the text size.
 
-To add a color scheme, add an entry to `SCHEMES` in `mdview/palettes.py` that maps a
-name to a light and a dark [Pygments style](https://pygments.org/styles/).
+To add a palette, add an entry to `PALETTES` in `mdview/palettes.py`: a key,
+the name shown in the dialog, a [Pygments style](https://pygments.org/styles/)
+and whether it is a dark palette.
 Run `python3 -c "from pygments.styles import get_all_styles; print(sorted(get_all_styles()))"`
 to list the styles installed on your system.

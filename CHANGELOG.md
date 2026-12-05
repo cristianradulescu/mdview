@@ -30,8 +30,13 @@ First version.
   - "Open" split button whose dropdown lists the 10 most recent Markdown files.
   - Window title with the file name and its folder.
   - Main menu with the light / dark / follow-system style selector.
-- Color schemes, each with a light and a dark variant: Adwaita, Catppuccin
-  (Latte / Mocha), Solarized, Gruvbox, Paraíso and Stata.
+- Color palettes, picked in a Palette dialog (main menu) that previews each
+  one with a highlighted code sample and its colors. The light style and the
+  dark style each keep their own palette, and the dialog shows only the
+  current style's palettes. Light: Adwaita, Catppuccin Latte, Friendly,
+  Gruvbox Light, Paraíso Light, Solarized Light, Stata Light, Tango and Xcode.
+  Dark: Adwaita Dark, Catppuccin Mocha, Dracula, GitHub Dark, Gruvbox Dark,
+  Monokai, Nord, One Dark, Paraíso Dark, Solarized Dark and Stata Dark.
 - Font picker for the document text and a text size row (8–48 pt), with
   `Ctrl++`, `Ctrl+-` and `Ctrl+0` shortcuts.
 - Empty-window page with an "Open…" button.

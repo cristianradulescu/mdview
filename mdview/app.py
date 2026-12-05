@@ -6,12 +6,22 @@ from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, WebKit
 from . import APP_ID, PROJECT_URL, __version__
 from .markdown import make_markdown
 from .mermaid import MERMAID_JS, MERMAID_PATHS, MERMAID_WORLD
-from .palettes import DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, SCHEMES
+from .palette_dialog import PaletteDialog
+from .palettes import (
+    DEFAULT_FONT_SIZE,
+    DEFAULT_PALETTE,
+    MAX_FONT_SIZE,
+    MIN_FONT_SIZE,
+    PALETTES,
+    is_dark,
+)
 from .settings import Settings
 from .widgets import APP_CSS
 from .window import MD_SUFFIXES, ViewerWindow
 
 MAX_RECENT = 10
+# Settings key of the palette for the light (False) and dark (True) style.
+PALETTE_SETTING = {False: "palette-light", True: "palette-dark"}
 
 
 def menu_label(text):
@@ -28,9 +38,12 @@ class ViewerApp(Adw.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self.md = make_markdown()
         self.settings = Settings()
-        self.scheme = self.settings.get("color-scheme-name", "adwaita")
-        if self.scheme not in SCHEMES:
-            self.scheme = "adwaita"
+        # One palette per style, used while that style is on: {dark: key}.
+        self.palettes = {}
+        for dark, setting in PALETTE_SETTING.items():
+            key = self.settings.get(setting, DEFAULT_PALETTE[dark])
+            ok = key in PALETTES and is_dark(key) == dark
+            self.palettes[dark] = key if ok else DEFAULT_PALETTE[dark]
         self.font_family = self.settings.get("font", "")
         try:
             size = float(self.settings.get("font-size", DEFAULT_FONT_SIZE))
@@ -97,18 +110,20 @@ class ViewerApp(Adw.Application):
         )
         style_action.connect("change-state", self.on_style_changed)
         self.add_action(style_action)
-        Adw.StyleManager.get_default().connect("notify::dark", self.restyle_windows)
+        Adw.StyleManager.get_default().connect("notify::dark", self.on_dark_changed)
 
-        scheme_action = Gio.SimpleAction.new_stateful(
-            "color-scheme-name", GLib.VariantType("s"), GLib.Variant.new_string(self.scheme)
+        # Its state is always the palette of the current style.
+        palette_action = Gio.SimpleAction.new_stateful(
+            "palette", GLib.VariantType("s"), GLib.Variant.new_string(self.palette)
         )
-        scheme_action.connect("change-state", self.on_scheme_changed)
-        self.add_action(scheme_action)
+        palette_action.connect("change-state", self.on_palette_changed)
+        self.add_action(palette_action)
 
         for name, callback in (
             ("about", self.show_about),
             ("shortcuts", self.show_shortcuts),
             ("quit", lambda *_: self.quit()),
+            ("choose-palette", self.choose_palette),
             ("choose-font", self.choose_font),
             ("reset-font", self.reset_font),
             ("font-size-increase", lambda *_: self.step_font_size(1)),
@@ -149,7 +164,12 @@ class ViewerApp(Adw.Application):
             win.load(f)
             win.present()
 
-    # --- style & color scheme ----------------------------------------------
+    # --- style & palette ---------------------------------------------------
+    @property
+    def palette(self):
+        """The palette in use: the dark style's or the light style's."""
+        return self.palettes[Adw.StyleManager.get_default().get_dark()]
+
     def apply_style(self, style):
         Adw.StyleManager.get_default().set_color_scheme(
             {
@@ -164,11 +184,22 @@ class ViewerApp(Adw.Application):
         self.settings.set("style", value.get_string())
         self.apply_style(value.get_string())  # windows follow via notify::dark
 
-    def on_scheme_changed(self, action, value):
-        action.set_state(value)
-        self.scheme = value.get_string()
-        self.settings.set("color-scheme-name", self.scheme)
+    def on_dark_changed(self, *_):
+        self.lookup_action("palette").set_state(GLib.Variant.new_string(self.palette))
         self.restyle_windows()
+
+    def on_palette_changed(self, action, value):
+        key = value.get_string()
+        if key not in PALETTES:
+            return
+        dark = is_dark(key)  # saved for the style it belongs to
+        self.palettes[dark] = key
+        self.settings.set(PALETTE_SETTING[dark], key)
+        action.set_state(GLib.Variant.new_string(self.palette))
+        self.restyle_windows()
+
+    def choose_palette(self, *_):
+        PaletteDialog().present(self.get_active_window())
 
     # --- font --------------------------------------------------------------
     def step_font_size(self, step):

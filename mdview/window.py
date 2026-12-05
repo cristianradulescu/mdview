@@ -12,7 +12,7 @@ from .mermaid import (
     MERMAID_WORLD,
     has_mermaid,
 )
-from .palettes import SCHEMES, page_colors, page_css
+from .palettes import page_colors, page_css
 from .widgets import FontSizeRow, ThemeSelector
 
 MD_PATTERNS = ("*.md", "*.markdown", "*.mdown", "*.mkd")
@@ -61,7 +61,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.title = Adw.WindowTitle(title="Markdown Viewer")
         header.set_title_widget(self.title)
 
-        # Right: main menu with the style selector and color schemes.
+        # Right: main menu with the style selector, palette and font.
         menu_btn = Gtk.MenuButton(
             icon_name="open-menu-symbolic",
             tooltip_text="Main Menu",
@@ -119,6 +119,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         item = Gio.MenuItem.new(None, None)
         item.set_attribute_value("custom", GLib.Variant.new_string("theme"))
         theme.append_item(item)
+        theme.append("_Palette…", "app.choose-palette")
         menu.append_section(None, theme)
 
         font = Gio.Menu()
@@ -128,13 +129,6 @@ class ViewerWindow(Adw.ApplicationWindow):
         font.append("_Font…", "app.choose-font")
         font.append("Use _Default Font", "app.reset-font")
         menu.append_section(None, font)
-
-        schemes = Gio.Menu()
-        for key, (label, _light, _dark) in SCHEMES.items():
-            item = Gio.MenuItem.new(label, None)
-            item.set_action_and_target_value("app.color-scheme-name", GLib.Variant.new_string(key))
-            schemes.append_item(item)
-        menu.append_section("Color Scheme", schemes)
 
         doc = Gio.Menu()
         doc.append("_Reload", "win.reload")
@@ -153,9 +147,9 @@ class ViewerWindow(Adw.ApplicationWindow):
     # --- styling -----------------------------------------------------------
     def update_web_background(self):
         """Match the WebView's own background to the page so reloads and
-        scheme changes don't flash white."""
+        palette changes don't flash white."""
         app = self.get_application()
-        bg, _ = page_colors(app.scheme, Adw.StyleManager.get_default().get_dark())
+        bg, _ = page_colors(app.palette)
         rgba = Gdk.RGBA()
         rgba.parse(bg)
         self.web.set_background_color(rgba)
@@ -221,9 +215,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         tokens = self.md.parse(text)
         body = self.md.renderer.render(tokens, self.md.options, {})
         app = self.get_application()
-        css = page_css(
-            app.scheme, Adw.StyleManager.get_default().get_dark(), app.font_family, app.font_size
-        )
+        css = page_css(app.palette, app.font_family, app.font_size)
         diagrams = has_mermaid(tokens)
         self.mermaid = app.mermaid_script() if diagrams else None
         self.mermaid_banner.set_revealed(diagrams and not self.mermaid)
