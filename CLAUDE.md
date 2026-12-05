@@ -17,7 +17,7 @@ make install            # package to ~/.local/lib/mdview, launcher (data/mdview.
 
 Ruff settings live in `pyproject.toml` (line length 100). The code is `ruff format`-ed; run `make format` after editing so `make check` passes.
 
-The version is `__version__` in `mdview/__init__.py`; `pyproject.toml` reads it from there and the About dialog shows it. Record user-visible changes under `## Unreleased` in `CHANGELOG.md` (Keep a Changelog format).
+The version is `__version__` in `mdview/__init__.py`; `pyproject.toml` reads it from there and the About dialog shows it. Record user-visible changes under `## [Unreleased]` in `CHANGELOG.md` (Keep a Changelog format).
 
 On the dev machine (Ubuntu 26.04), the WebKit 6.0 typelib (`gir1.2-webkit-6.0`) may be missing. The app then fails at `gi.require_version("WebKit", "6.0")`. To test the GTK side without it, stub the `WebKit` module before importing `mdview`:
 

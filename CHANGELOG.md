@@ -5,7 +5,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [Unreleased]
+
+## [0.1.0] - 2026-12-06
 
 First version.
 
@@ -65,3 +67,6 @@ First version.
 - Only `http`, `https` and `mailto` links open outside the viewer. Links to
   local files that aren't Markdown show the file in its folder instead of
   opening it, and links with other schemes are ignored.
+
+[Unreleased]: https://github.com/cristianradulescu/mdview/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/cristianradulescu/mdview/releases/tag/v0.1.0
