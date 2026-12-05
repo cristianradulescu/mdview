@@ -10,9 +10,9 @@ changes on disk, so you can keep it open next to your editor while you write.
   - **Open** split button. The arrow lists your recent Markdown files.
   - The window title shows the file name and its folder.
   - The **main menu** lets you pick a light, dark or follow-system style, and a
-    color scheme (Adwaita, Solarized, Gruvbox, Paraíso, Stata). Each scheme has
-    a light and a dark version. It also has a text size row (− 16 pt +) and a
-    font picker for the document text.
+    color scheme (Adwaita, Catppuccin, Solarized, Gruvbox, Paraíso, Stata).
+    Each scheme has a light and a dark version. It also has a text size row
+    (− 16 pt +) and a font picker for the document text.
 - Live reload that keeps your scroll position. It also catches the atomic saves
   that Neovim and most other editors do.
 - Syntax highlighting for fenced code blocks, using Pygments.
@@ -140,7 +140,7 @@ Your settings are saved in `~/.config/mdview/settings.ini`:
 ```ini
 [main]
 style=follow              # follow | light | dark
-color-scheme-name=adwaita # adwaita | solarized | gruvbox | paraiso | stata
+color-scheme-name=adwaita # adwaita | catppuccin | solarized | gruvbox | paraiso | stata
 font=                     # font family name; empty = default (Ubuntu, Cantarell, …)
 font-size=16              # points, 8–48
 ```

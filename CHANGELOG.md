@@ -30,8 +30,8 @@ First version.
   - "Open" split button whose dropdown lists the 10 most recent Markdown files.
   - Window title with the file name and its folder.
   - Main menu with the light / dark / follow-system style selector.
-- Color schemes, each with a light and a dark variant: Adwaita, Solarized,
-  Gruvbox, Paraíso and Stata.
+- Color schemes, each with a light and a dark variant: Adwaita, Catppuccin
+  (Latte / Mocha), Solarized, Gruvbox, Paraíso and Stata.
 - Font picker for the document text and a text size row (8–48 pt), with
   `Ctrl++`, `Ctrl+-` and `Ctrl+0` shortcuts.
 - Empty-window page with an "Open…" button.

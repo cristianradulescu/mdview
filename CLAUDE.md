@@ -50,7 +50,7 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 **Light/dark style.** Set it only through `Adw.StyleManager.set_color_scheme()`. Never write `org.gnome.desktop.interface color-scheme`; that setting changes the whole desktop, and an earlier version had that bug.
 
 **Color schemes and page styling.**
-- `SCHEMES` maps each key to a label, a light Pygments style and a dark Pygments style. The variant used follows `StyleManager.get_dark()`.
+- `SCHEMES` maps each key to a label, a light Pygments style and a dark Pygments style (a style name, or a `Style` class such as the Catppuccin ones built by `catppuccin_style()`; `scheme_style()` resolves either). The variant used follows `StyleManager.get_dark()`.
 - `page_css()` builds the CSS for the page: `BASE_CSS` (a `%`-format string, so a literal `%` must be written `%%`), then Pygments' `.hl` rules, then a final override that keeps code-block backgrounds a translucent tint over the page.
 - `"adwaita"` is special-cased in `page_colors()` to use libadwaita's own view colors. Every other scheme takes the page background and text color from its Pygments style.
 - `update_web_background()` sets the WebView's native background to the same color, so re-renders don't flash white.

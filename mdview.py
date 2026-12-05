@@ -23,8 +23,20 @@ from mdit_py_plugins.tasklists import tasklists_plugin  # noqa: E402
 from pygments import highlight as pyg_highlight  # noqa: E402
 from pygments.formatters import HtmlFormatter  # noqa: E402
 from pygments.lexers import get_lexer_by_name  # noqa: E402
+from pygments.style import Style  # noqa: E402
 from pygments.styles import get_style_by_name  # noqa: E402
-from pygments.token import Token  # noqa: E402
+from pygments.token import (  # noqa: E402
+    Comment,
+    Error,
+    Generic,
+    Keyword,
+    Name,
+    Number,
+    Operator,
+    Punctuation,
+    String,
+    Token,
+)
 from pygments.util import ClassNotFound  # noqa: E402
 
 APP_ID = "io.github.cristianradulescu.MdView"
@@ -81,11 +93,104 @@ MERMAID_SHOW_SOURCE = (
     'for (const p of document.querySelectorAll("pre.mermaid")) p.classList.add("failed")'
 )
 
+
+# Catppuccin (https://catppuccin.com/palette, MIT). Pygments doesn't ship it,
+# so the styles are built here from the palette, following Catppuccin's style
+# guide: keywords mauve, strings green, numbers and constants peach, etc.
+CATPPUCCIN = {
+    "latte": {
+        "base": "#eff1f5",
+        "text": "#4c4f69",
+        "overlay2": "#7c7f93",
+        "overlay0": "#9ca0b0",
+        "surface1": "#bcc0cc",
+        "pink": "#ea76cb",
+        "mauve": "#8839ef",
+        "red": "#d20f39",
+        "maroon": "#e64553",
+        "peach": "#fe640b",
+        "yellow": "#df8e1d",
+        "green": "#40a02b",
+        "teal": "#179299",
+        "sky": "#04a5e5",
+        "blue": "#1e66f5",
+    },
+    "mocha": {
+        "base": "#1e1e2e",
+        "text": "#cdd6f4",
+        "overlay2": "#9399b2",
+        "overlay0": "#6c7086",
+        "surface1": "#45475a",
+        "pink": "#f5c2e7",
+        "mauve": "#cba6f7",
+        "red": "#f38ba8",
+        "maroon": "#eba0ac",
+        "peach": "#fab387",
+        "yellow": "#f9e2af",
+        "green": "#a6e3a1",
+        "teal": "#94e2d5",
+        "sky": "#89dceb",
+        "blue": "#89b4fa",
+    },
+}
+
+
+def catppuccin_style(flavor):
+    c = CATPPUCCIN[flavor]
+    return type(
+        f"Catppuccin{flavor.title()}Style",
+        (Style,),
+        {
+            "background_color": c["base"],
+            "highlight_color": c["surface1"],
+            "styles": {
+                Token: c["text"],
+                Comment: f"italic {c['overlay2']}",
+                Comment.Preproc: c["pink"],
+                Keyword: c["mauve"],
+                Keyword.Constant: c["peach"],
+                Keyword.Type: c["yellow"],
+                Name.Attribute: c["blue"],
+                Name.Builtin: c["red"],
+                Name.Builtin.Pseudo: c["red"],
+                Name.Class: c["yellow"],
+                Name.Constant: c["peach"],
+                Name.Decorator: c["peach"],
+                Name.Exception: c["yellow"],
+                Name.Function: c["blue"],
+                Name.Label: c["teal"],
+                Name.Namespace: c["yellow"],
+                Name.Tag: c["mauve"],
+                Name.Variable: c["maroon"],
+                Number: c["peach"],
+                Operator: c["sky"],
+                Operator.Word: c["mauve"],
+                Punctuation: c["overlay2"],
+                String: c["green"],
+                String.Escape: c["pink"],
+                String.Regex: c["pink"],
+                String.Interpol: c["pink"],
+                Generic.Deleted: c["red"],
+                Generic.Inserted: c["green"],
+                Generic.Heading: f"bold {c['blue']}",
+                Generic.Subheading: f"bold {c['teal']}",
+                Generic.Emph: "italic",
+                Generic.Strong: "bold",
+                Generic.Prompt: c["overlay0"],
+                Generic.Output: c["overlay0"],
+                Error: c["red"],
+            },
+        },
+    )
+
+
 # Color schemes, like GNOME Text Editor's: each one has a light and a dark
-# variant (Pygments style names), picked by the current light/dark style.
-# "Adwaita" keeps the page in libadwaita colors and only styles code blocks.
+# variant (Pygments style names or Style classes), picked by the current
+# light/dark style. "Adwaita" keeps the page in libadwaita colors and only
+# styles code blocks.
 SCHEMES = {
     "adwaita": ("Adwaita", "default", "native"),
+    "catppuccin": ("Catppuccin", catppuccin_style("latte"), catppuccin_style("mocha")),
     "solarized": ("Solarized", "solarized-light", "solarized-dark"),
     "gruvbox": ("Gruvbox", "gruvbox-light", "gruvbox-dark"),
     "paraiso": ("Paraíso", "paraiso-light", "paraiso-dark"),
@@ -240,11 +345,17 @@ def make_markdown():
     return md
 
 
+def scheme_style(scheme, dark):
+    """The Pygments Style class for a scheme's light or dark variant."""
+    style = SCHEMES[scheme][2 if dark else 1]
+    return get_style_by_name(style) if isinstance(style, str) else style
+
+
 def page_colors(scheme, dark):
     """(background, foreground) for the document page."""
     if scheme == "adwaita":
         return ADWAITA_PAGE[dark]
-    style = get_style_by_name(SCHEMES[scheme][2 if dark else 1])
+    style = scheme_style(scheme, dark)
     fg = style.style_for_token(Token.Text)["color"]
     return style.background_color, f"#{fg}" if fg else ADWAITA_PAGE[dark][1]
 
@@ -272,7 +383,7 @@ def page_css(scheme, dark, font_family, font_size):
             f"blockquote.alert-{kind} {{ border-left-color: {color}; }}"
             f".alert-{kind} .alert-title {{ color: {color}; }}"
         )
-    style = SCHEMES[scheme][2 if dark else 1]
+    style = scheme_style(scheme, dark)
     # Pygments' own block background is dropped (the rule above wins on
     # specificity), so code blocks are a subtle tint of the page instead.
     return (
