@@ -34,9 +34,14 @@ format: $(VENV)/.stamp ## Format and auto-fix with ruff
 	$(RUFF) format .
 	$(RUFF) check --fix .
 
+# Absolute Exec/TryExec: GNOME Shell's PATH often lacks ~/.local/bin, and GLib
+# hides desktop entries whose program it cannot find (no app grid entry, no icon).
 install: ## Install to ~/.local (override with PREFIX=...)
 	install -Dm755 mdview.py $(DESTDIR)$(BINDIR)/mdview
-	install -Dm644 data/$(APP_ID).desktop $(DESTDIR)$(APPDIR)/$(APP_ID).desktop
+	install -d $(DESTDIR)$(APPDIR)
+	sed -e 's|^Exec=mdview|TryExec=$(BINDIR)/mdview\nExec=$(BINDIR)/mdview|' \
+		data/$(APP_ID).desktop > $(DESTDIR)$(APPDIR)/$(APP_ID).desktop
+	chmod 644 $(DESTDIR)$(APPDIR)/$(APP_ID).desktop
 	install -Dm644 data/icons/hicolor/scalable/apps/$(APP_ID).svg \
 		$(DESTDIR)$(ICONDIR)/scalable/apps/$(APP_ID).svg
 	-update-desktop-database -q $(DESTDIR)$(APPDIR)
