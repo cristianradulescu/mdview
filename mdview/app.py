@@ -1,0 +1,280 @@
+import os
+import sys
+
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, WebKit
+
+from . import APP_ID, PROJECT_URL, __version__
+from .markdown import make_markdown
+from .mermaid import MERMAID_JS, MERMAID_PATHS, MERMAID_WORLD
+from .palettes import DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, SCHEMES
+from .settings import Settings
+from .widgets import APP_CSS
+from .window import MD_SUFFIXES, ViewerWindow
+
+MAX_RECENT = 10
+
+
+def menu_label(text):
+    """Menu labels treat "_" as a mnemonic marker; keep it literal."""
+    return text.replace("_", "__")
+
+
+class ViewerApp(Adw.Application):
+    # Properties so the menu's size label can bind to them; "" = default font.
+    font_family = GObject.Property(type=str, default="")
+    font_size = GObject.Property(type=float, default=DEFAULT_FONT_SIZE)
+
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+        self.md = make_markdown()
+        self.settings = Settings()
+        self.scheme = self.settings.get("color-scheme-name", "adwaita")
+        if self.scheme not in SCHEMES:
+            self.scheme = "adwaita"
+        self.font_family = self.settings.get("font", "")
+        try:
+            size = float(self.settings.get("font-size", DEFAULT_FONT_SIZE))
+        except ValueError:
+            size = DEFAULT_FONT_SIZE
+        self.font_size = min(max(size, MIN_FONT_SIZE), MAX_FONT_SIZE)
+        self.recent_menu = Gio.Menu()
+        self.mermaid = (None, None, None)  # (path, mtime, UserScript) once found
+
+    def mermaid_script(self):
+        """The Mermaid library as a script for the "mdview" world, or None if
+        it isn't installed. Looked up on every render, so installing it and
+        reloading is enough."""
+        for root in MERMAID_PATHS:
+            path = os.path.join(root, MERMAID_JS)
+            try:
+                mtime = os.stat(path).st_mtime
+            except OSError:
+                continue
+            if self.mermaid[:2] != (path, mtime):
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        source = f.read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                # Mermaid would draw on page load by itself, with its defaults.
+                script = WebKit.UserScript.new_for_world(
+                    source + "\n;mermaid.initialize({startOnLoad: false});",
+                    WebKit.UserContentInjectedFrames.TOP_FRAME,
+                    WebKit.UserScriptInjectionTime.END,
+                    MERMAID_WORLD,
+                    None,
+                    None,
+                )
+                self.mermaid = (path, mtime, script)
+            return self.mermaid[2]
+        return None
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+
+        display = Gdk.Display.get_default()
+        provider = Gtk.CssProvider()
+        provider.load_from_string(APP_CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        # Running from the source tree: find the app icon in data/icons.
+        # An installed copy finds it in the user's or system's icon theme.
+        package = os.path.dirname(os.path.realpath(__file__))
+        icons = os.path.join(os.path.dirname(package), "data", "icons")
+        if os.path.isdir(icons):
+            Gtk.IconTheme.get_for_display(display).add_search_path(icons)
+        Gtk.Window.set_default_icon_name(APP_ID)
+
+        # Light/dark style for this app only (never touches the desktop setting).
+        style = self.settings.get("style", "follow")
+        if style not in ("follow", "light", "dark"):
+            style = "follow"
+        self.apply_style(style)
+        style_action = Gio.SimpleAction.new_stateful(
+            "color-scheme", GLib.VariantType("s"), GLib.Variant.new_string(style)
+        )
+        style_action.connect("change-state", self.on_style_changed)
+        self.add_action(style_action)
+        Adw.StyleManager.get_default().connect("notify::dark", self.restyle_windows)
+
+        scheme_action = Gio.SimpleAction.new_stateful(
+            "color-scheme-name", GLib.VariantType("s"), GLib.Variant.new_string(self.scheme)
+        )
+        scheme_action.connect("change-state", self.on_scheme_changed)
+        self.add_action(scheme_action)
+
+        for name, callback in (
+            ("about", self.show_about),
+            ("shortcuts", self.show_shortcuts),
+            ("quit", lambda *_: self.quit()),
+            ("choose-font", self.choose_font),
+            ("reset-font", self.reset_font),
+            ("font-size-increase", lambda *_: self.step_font_size(1)),
+            ("font-size-decrease", lambda *_: self.step_font_size(-1)),
+            ("font-size-reset", lambda *_: self.step_font_size(0)),
+        ):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", callback)
+            self.add_action(action)
+        self.connect("notify::font-family", self.on_font_changed)
+        self.connect("notify::font-size", self.on_font_changed)
+        self.update_font_actions()
+        no_recent = Gio.SimpleAction.new("no-recent", None)
+        no_recent.set_enabled(False)
+        self.add_action(no_recent)
+
+        self.set_accels_for_action("win.open", ["<Ctrl>o"])
+        self.set_accels_for_action("win.reload", ["<Ctrl>r", "F5"])
+        self.set_accels_for_action("window.close", ["<Ctrl>w"])
+        self.set_accels_for_action("app.quit", ["<Ctrl>q"])
+        self.set_accels_for_action("app.shortcuts", ["<Ctrl>question"])
+        self.set_accels_for_action(
+            "app.font-size-increase", ["<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"]
+        )
+        self.set_accels_for_action("app.font-size-decrease", ["<Ctrl>minus", "<Ctrl>KP_Subtract"])
+        self.set_accels_for_action("app.font-size-reset", ["<Ctrl>0", "<Ctrl>KP_0"])
+
+        recent = Gtk.RecentManager.get_default()
+        recent.connect("changed", lambda *_: self.update_recent_menu())
+        self.update_recent_menu()
+
+    def do_activate(self):
+        ViewerWindow(self).present()
+
+    def do_open(self, files, _n, _hint):
+        for f in files:
+            win = ViewerWindow(self)
+            win.load(f)
+            win.present()
+
+    # --- style & color scheme ----------------------------------------------
+    def apply_style(self, style):
+        Adw.StyleManager.get_default().set_color_scheme(
+            {
+                "follow": Adw.ColorScheme.DEFAULT,
+                "light": Adw.ColorScheme.FORCE_LIGHT,
+                "dark": Adw.ColorScheme.FORCE_DARK,
+            }[style]
+        )
+
+    def on_style_changed(self, action, value):
+        action.set_state(value)
+        self.settings.set("style", value.get_string())
+        self.apply_style(value.get_string())  # windows follow via notify::dark
+
+    def on_scheme_changed(self, action, value):
+        action.set_state(value)
+        self.scheme = value.get_string()
+        self.settings.set("color-scheme-name", self.scheme)
+        self.restyle_windows()
+
+    # --- font --------------------------------------------------------------
+    def step_font_size(self, step):
+        """step > 0 larger, < 0 smaller, 0 back to the default."""
+        size = self.font_size + step if step else DEFAULT_FONT_SIZE
+        self.font_size = min(max(size, MIN_FONT_SIZE), MAX_FONT_SIZE)
+
+    def choose_font(self, *_):
+        win = self.get_active_window()
+        initial = None
+        if self.font_family:  # None if that font was uninstalled meanwhile
+            initial = win.get_pango_context().get_font_map().get_family(self.font_family)
+        Gtk.FontDialog(title="Choose Font").choose_family(win, initial, None, self.on_font_chosen)
+
+    def on_font_chosen(self, dialog, result):
+        try:
+            self.font_family = dialog.choose_family_finish(result).get_name()
+        except GLib.Error:
+            pass  # dialog cancelled
+
+    def reset_font(self, *_):
+        self.font_family = ""
+
+    def update_font_actions(self):
+        size = self.font_size
+        self.lookup_action("font-size-increase").set_enabled(size < MAX_FONT_SIZE)
+        self.lookup_action("font-size-decrease").set_enabled(size > MIN_FONT_SIZE)
+        self.lookup_action("font-size-reset").set_enabled(size != DEFAULT_FONT_SIZE)
+        self.lookup_action("reset-font").set_enabled(bool(self.font_family))
+
+    def on_font_changed(self, *_):
+        self.settings.set("font", self.font_family)
+        self.settings.set("font-size", f"{self.font_size:g}")
+        self.update_font_actions()
+        self.restyle_windows()
+
+    def restyle_windows(self, *_):
+        for win in self.get_windows():
+            if isinstance(win, ViewerWindow):
+                win.restyle()
+
+    # --- recent files ------------------------------------------------------
+    def update_recent_menu(self):
+        items = []
+        for info in Gtk.RecentManager.get_default().get_items():
+            uri = info.get_uri()
+            if (
+                uri.endswith(MD_SUFFIXES) or info.get_mime_type() == "text/markdown"
+            ) and info.exists():
+                items.append(info)
+        items.sort(key=lambda i: i.get_modified().to_unix(), reverse=True)
+
+        self.recent_menu.remove_all()
+        section = Gio.Menu()
+        for info in items[:MAX_RECENT]:
+            item = Gio.MenuItem.new(menu_label(info.get_display_name()), None)
+            item.set_action_and_target_value(
+                "win.open-recent", GLib.Variant.new_string(info.get_uri())
+            )
+            section.append_item(item)
+        if not items:
+            section.append("No Recent Files", "app.no-recent")
+        self.recent_menu.append_section("Recent Files", section)
+
+    # --- dialogs -----------------------------------------------------------
+    def show_about(self, *_):
+        Adw.AboutDialog(
+            application_name="Markdown Viewer",
+            application_icon=APP_ID,
+            version=__version__,
+            comments="A minimal Markdown viewer for GNOME",
+            website=PROJECT_URL,
+            issue_url=f"{PROJECT_URL}/issues",
+        ).present(self.get_active_window())
+
+    def show_shortcuts(self, *_):
+        dialog = Adw.ShortcutsDialog()
+        for title, items in (
+            ("Document", (("Open a File", "win.open"), ("Reload", "win.reload"))),
+            (
+                "Text Size",
+                (
+                    ("Larger Text", "app.font-size-increase"),
+                    ("Smaller Text", "app.font-size-decrease"),
+                    ("Reset Text Size", "app.font-size-reset"),
+                ),
+            ),
+            (
+                "General",
+                (
+                    ("Main Menu", None, "F10"),
+                    ("Keyboard Shortcuts", "app.shortcuts"),
+                    ("Close Window", "window.close"),
+                    ("Quit", "app.quit"),
+                ),
+            ),
+        ):
+            section = Adw.ShortcutsSection(title=title)
+            for entry in items:
+                if entry[1]:
+                    section.add(Adw.ShortcutsItem.new_from_action(entry[0], entry[1]))
+                else:
+                    section.add(Adw.ShortcutsItem.new(entry[0], entry[2]))
+            dialog.add(section)
+        dialog.present(self.get_active_window())
+
+
+def main():
+    return ViewerApp().run(sys.argv)

@@ -4,20 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-mdview is a GNOME Markdown viewer in a single file, `mdview.py`. It uses PyGObject with GTK 4, libadwaita (1.8+) and WebKitGTK 6.0, plus markdown-it-py (with mdit-py-plugins and linkify-it-py) and Pygments. There is no build step and no test suite. `README.md` lists the Ubuntu packages needed and how to install them. Ubuntu is the only supported target; it needs 25.10 or newer, for libadwaita 1.8.
+mdview is a GNOME Markdown viewer, written as the Python package `mdview/` (see Modules below). It uses PyGObject with GTK 4, libadwaita (1.8+) and WebKitGTK 6.0, plus markdown-it-py (with mdit-py-plugins and linkify-it-py) and Pygments. There is no build step and no test suite. `README.md` lists the Ubuntu packages needed and how to install them. Ubuntu is the only supported target; it needs 25.10 or newer, for libadwaita 1.8.
 
 ## Commands
 
 ```bash
-make run FILE=demo.md   # demo.md showcases every element mdview renders (extend it with new syntax); or: python3 mdview.py [file.md ...]; each file opens in its own window
-make check              # py_compile + `ruff check` + `ruff format --check` (creates .venv with ruff on first run)
+make run FILE=demo.md   # demo.md showcases every element mdview renders (extend it with new syntax); or: python3 -m mdview [file.md ...]; each file opens in its own window
+make check              # compileall + `ruff check` + `ruff format --check` (creates .venv with ruff on first run)
 make format             # ruff format + ruff check --fix
-make install            # ~/.local/bin/mdview + data/io.github.cristianradulescu.MdView.desktop
+make install            # package to ~/.local/lib/mdview, launcher (data/mdview.in) to ~/.local/bin/mdview, .desktop file + icon
 ```
 
 Ruff settings live in `pyproject.toml` (line length 100). The code is `ruff format`-ed; run `make format` after editing so `make check` passes.
 
-The version is `__version__` in `mdview.py`; `pyproject.toml` reads it from there and the About dialog shows it. Record user-visible changes under `## Unreleased` in `CHANGELOG.md` (Keep a Changelog format).
+The version is `__version__` in `mdview/__init__.py`; `pyproject.toml` reads it from there and the About dialog shows it. Record user-visible changes under `## Unreleased` in `CHANGELOG.md` (Keep a Changelog format).
 
 On the dev machine (Ubuntu 26.04), the WebKit 6.0 typelib (`gir1.2-webkit-6.0`) may be missing. The app then fails at `gi.require_version("WebKit", "6.0")`. To test the GTK side without it, stub the `WebKit` module before importing `mdview`:
 
@@ -25,6 +25,19 @@ On the dev machine (Ubuntu 26.04), the WebKit 6.0 typelib (`gir1.2-webkit-6.0`) 
 2. Put a fake module in `sys.modules["gi.repository.WebKit"]`. Its `WebView` must be a `Gtk.Box` subclass that accepts a `settings` keyword, declares `decide-policy` and `load-changed` signals, and has `load_html`, `set_background_color` and `evaluate_javascript`. The module also needs `Settings`, `PolicyDecisionType`, `NavigationType` and `LoadEvent`.
 
 Use `Gtk.WidgetPaintable` with `get_renderer().render_texture(...).save_to_png()` to capture widgets or popovers as images for visual checks. Point `app.settings.path` at a scratch location so tests don't overwrite the user's real settings.
+
+## Modules
+
+- `__init__.py`: `__version__`, `APP_ID`, `PROJECT_URL`, and the `gi.require_version` calls. They run before any submodule imports from `gi.repository`, so submodules import GTK directly.
+- `__main__.py`: `python3 -m mdview`.
+- `app.py`: `ViewerApp` (shared state, app actions, font, recent files, About and Shortcuts dialogs) and `main()`.
+- `window.py`: `ViewerWindow` (header bar, rendering, reload, Mermaid run, link policy), plus `MD_SUFFIXES`, `EXTERNAL_SCHEMES` and `PAGE_CSP`.
+- `markdown.py`: `make_markdown()`, `github_alerts()`, `GithubLinkify`, `highlight_code()`, `ALERTS`.
+- `palettes.py`: `SCHEMES`, the Catppuccin styles, `BASE_CSS`, font constants, `page_colors()` and `page_css()`.
+- `mermaid.py`: the `MERMAID_*` constants and `has_mermaid()`.
+- `settings.py`: `Settings`. `widgets.py`: `ThemeSelector`, `FontSizeRow` and `APP_CSS`.
+
+Imports only go one way: `app` → `window` → `widgets` / `palettes` / `mermaid` → `markdown`. `window` never imports `app`; it reaches the app through `self.get_application()`.
 
 ## Architecture
 

@@ -24,10 +24,10 @@ Issues = "https://github.com/cristianradulescu/mdview/issues"
 Changelog = "https://github.com/cristianradulescu/mdview/blob/main/CHANGELOG.md"
 
 [project.gui-scripts]
-mdview = "mdview:main"
+mdview = "mdview.app:main"
 
 [tool.setuptools]
-py-modules = ["mdview"]
+packages = ["mdview"]
 
 [tool.setuptools.dynamic]
 version = { attr = "mdview.__version__" }

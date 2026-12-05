@@ -64,10 +64,12 @@ If you get `ValueError: Namespace WebKit not available`, install
 
 ### 3. Run it
 
+From the source folder:
+
 ```bash
-python3 mdview.py               # empty window, press Ctrl+O to open a file
-python3 mdview.py notes.md      # open a file directly
-python3 mdview.py a.md b.md     # each file opens in its own window
+python3 -m mdview               # empty window, press Ctrl+O to open a file
+python3 -m mdview notes.md      # open a file directly
+python3 -m mdview a.md b.md     # each file opens in its own window
 ```
 
 ### 4. Optional: Mermaid diagrams
@@ -97,11 +99,11 @@ make install     # installs to ~/.local; use PREFIX=... for elsewhere
 make uninstall
 ```
 
-This copies the viewer to `~/.local/bin/mdview` and adds a `.desktop` file and
-the app icon, so
-Markdown Viewer shows up in the app grid and in Files' "Open With" menu.
-`~/.local/bin` must be on your `PATH`. To make it the default app for Markdown
-files:
+This copies the viewer's Python package to `~/.local/lib/mdview`, adds a
+`mdview` launcher to `~/.local/bin`, and installs a `.desktop` file and the app
+icon, so Markdown Viewer shows up in the app grid and in Files' "Open With"
+menu. To run `mdview` from a terminal, `~/.local/bin` must be on your `PATH`.
+To make it the default app for Markdown files:
 
 ```bash
 xdg-mime default io.github.cristianradulescu.MdView.desktop text/markdown
@@ -149,7 +151,7 @@ You can change all of these from the main menu, so you don't need to edit this
 file. The font setting applies to the document text. Code blocks keep a
 monospace font, but they follow the text size.
 
-To add a color scheme, add an entry to `SCHEMES` in `mdview.py` that maps a
+To add a color scheme, add an entry to `SCHEMES` in `mdview/palettes.py` that maps a
 name to a light and a dark [Pygments style](https://pygments.org/styles/).
 Run `python3 -c "from pygments.styles import get_all_styles; print(sorted(get_all_styles()))"`
 to list the styles installed on your system.

@@ -1,6 +1,7 @@
 PYTHON  ?= python3
 PREFIX  ?= $(HOME)/.local
 BINDIR  := $(PREFIX)/bin
+LIBDIR  := $(PREFIX)/lib/mdview
 APPDIR  := $(PREFIX)/share/applications
 ICONDIR := $(PREFIX)/share/icons/hicolor
 APP_ID  := io.github.cristianradulescu.MdView
@@ -15,7 +16,7 @@ help: ## Show this help
 		awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
 
 run: ## Run the viewer (open a file with FILE=notes.md)
-	$(PYTHON) mdview.py $(FILE)
+	$(PYTHON) -m mdview $(FILE)
 
 # --system-site-packages: PyGObject and the GTK bindings come from apt.
 $(VENV)/.stamp:
@@ -24,7 +25,7 @@ $(VENV)/.stamp:
 	touch $@
 
 check: lint ## Syntax check, lint and format check
-	$(PYTHON) -m py_compile mdview.py
+	$(PYTHON) -m compileall -q mdview
 
 lint: $(VENV)/.stamp ## Lint with ruff (sets up .venv on first use)
 	$(RUFF) check .
@@ -37,7 +38,11 @@ format: $(VENV)/.stamp ## Format and auto-fix with ruff
 # Absolute Exec/TryExec: GNOME Shell's PATH often lacks ~/.local/bin, and GLib
 # hides desktop entries whose program it cannot find (no app grid entry, no icon).
 install: ## Install to ~/.local (override with PREFIX=...)
-	install -Dm755 mdview.py $(DESTDIR)$(BINDIR)/mdview
+	rm -rf $(DESTDIR)$(LIBDIR)
+	install -Dm644 -t $(DESTDIR)$(LIBDIR)/mdview mdview/*.py
+	install -d $(DESTDIR)$(BINDIR)
+	sed 's|@LIBDIR@|$(LIBDIR)|' data/mdview.in > $(DESTDIR)$(BINDIR)/mdview
+	chmod 755 $(DESTDIR)$(BINDIR)/mdview
 	install -d $(DESTDIR)$(APPDIR)
 	sed -e 's|^Exec=mdview|TryExec=$(BINDIR)/mdview\nExec=$(BINDIR)/mdview|' \
 		data/$(APP_ID).desktop > $(DESTDIR)$(APPDIR)/$(APP_ID).desktop
@@ -48,6 +53,7 @@ install: ## Install to ~/.local (override with PREFIX=...)
 	-gtk4-update-icon-cache -q -t -f $(DESTDIR)$(ICONDIR)
 
 uninstall: ## Remove what install added
+	rm -rf $(DESTDIR)$(LIBDIR)
 	rm -f $(DESTDIR)$(BINDIR)/mdview $(DESTDIR)$(APPDIR)/$(APP_ID).desktop \
 		$(DESTDIR)$(ICONDIR)/scalable/apps/$(APP_ID).svg
 	-update-desktop-database -q $(DESTDIR)$(APPDIR)

@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+# Launcher installed by `make install`, which fills in where the package went.
+import sys
+
+sys.path.insert(0, "@LIBDIR@")
+
+from mdview.app import main  # noqa: E402
+
+sys.exit(main())
