@@ -50,7 +50,7 @@ Imports only go one way: `app` → `window` / `palette_dialog` → `widgets` / `
 - one `Gio.Menu` of recent files (`recent_menu`), rebuilt on `Gtk.RecentManager` "changed" and shared by every window's Open split button
 
 Each `ViewerWindow` owns:
-- its own file and `Gio.FileMonitor`
+- its document: a file (`self.file`, with a `Gio.FileMonitor`) or text read from stdin (`self.text`); `has_document()` is true for either
 - a `WebKit.WebView` inside a `Gtk.Stack`: an `Adw.StatusPage` while no file is open, the WebView once one is
 
 **Actions.** Style and palette are stateful **app** actions:
@@ -60,6 +60,8 @@ Each `ViewerWindow` owns:
 Both end in `restyle_windows()`, which makes every window re-render.
 
 Per-document actions are **win** actions (`win.open`, `win.open-recent` with a URI string target, `win.reload`). This is why the shared recent menu can use `win.open-recent`: GTK resolves it against whichever window shows the menu.
+
+**Command line and stdin.** The app has `HANDLES_COMMAND_LINE` (and `HANDLES_OPEN`), so `do_command_line()` runs in the primary instance for every `mdview …`, including one started later from another terminal: GLib forwards that process's arguments, working folder and stdin. Each argument gets a window: `-` calls `load_stream(command_line.get_stdin())`, anything else `create_file_for_arg()`. `main()` adds `-` when there are no arguments and stdin is a pipe or a regular file (`stdin_has_input()`). A desktop launch has `/dev/null` there, which stays an empty window. `load_stream()` shows a spinner page, splices the stream into a `Gio.MemoryOutputStream`, and renders once it ends. `self.reading` drops the result if another document was opened meanwhile. `win.reload` is disabled for stdin text, but restyles still re-render it.
 
 **Light/dark style.** Set it only through `Adw.StyleManager.set_color_scheme()`. Never write `org.gnome.desktop.interface color-scheme`; that setting changes the whole desktop, and an earlier version had that bug.
 
@@ -71,7 +73,7 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 - `PaletteDialog` (`app.choose-palette`, "Palette…" in the main menu) is an `Adw.Dialog` with one `Gtk.FlowBox` of `PaletteCard`s per style in a `Gtk.Stack`, switched on `notify::dark`. A card is a `Gtk.ToggleButton` on `app.palette` with its key as target, so GTK keeps the checked card in sync. Its sample is Pango markup from Pygments tokens (`sample_markup()`), not a WebView. The card colors and swatches are CSS built from every palette by `load_css()`, once, on first open.
 
 **Rendering and reload.**
-- `render()` re-reads the file and builds a complete HTML document. It loads that document with `load_html(html, file_uri)`; passing the file URI as base makes relative images and links resolve.
+- `render()` re-reads the file (or uses `self.text`) and builds a complete HTML document. It loads that document with `load_html(html, page_uri())`; the file URI as base makes relative images and links resolve. Text from stdin uses `about:blank` (`STDIN_URI`).
 - Scroll position survives re-renders: `reload_keep_scroll()` reads `window.scrollY` through `evaluate_javascript`, `render()` stores it in `self.scroll_to`, and `on_load_changed` scrolls back on `LoadEvent.FINISHED`.
 - Documents are untrusted (downloaded READMEs). The WebView runs with `enable_javascript_markup=False`, so `<script>`, `on*=` handlers and `javascript:` URLs in the page never run, while the app's own `evaluate_javascript()` calls still do. Don't put `<script>` tags in the generated HTML; they won't run. Raw HTML in Markdown is otherwise allowed. `PAGE_CSP` additionally blocks plugins, forms and `<base>`.
 - File monitor events (`CHANGES_DONE_HINT` / `CREATED`) are debounced with a 150 ms timeout. Monitoring the file this way also catches atomic saves, where an editor writes a temp file and renames it over the original.
@@ -84,7 +86,7 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 - Everything runs in the `MERMAID_WORLD` script world, apart from the page. A named world only keeps its globals while a `UserScript` holds it: a library loaded with `evaluate_javascript` alone would be gone by the next call. The library would also draw on load by itself, so the user script ends with `startOnLoad: false`.
 - On `LoadEvent.FINISHED`, `run_mermaid()` calls `MERMAID_RUN` with `call_async_javascript_function` (it awaits the promise): `securityLevel: "strict"`, theme `default` or `dark` (stock Mermaid themes, not the page's palette), each `pre` replaced by a `div.mermaid` with the SVG, or marked `.failed` with a `.mermaid-error` note. The scroll position is restored there, after the page height has changed. `load_serial` lets a late callback tell whether its page is still the current one.
 
-**Links and navigation.** `on_decide_policy` denies by default. The only navigations allowed in the WebView are the single load that `render()` flags with `self.expect_load`, and `#anchor` clicks within the current file. Meta refresh, forms, iframes and new windows are all ignored. Link clicks go to `open_link()`:
+**Links and navigation.** `on_decide_policy` denies by default. The only navigations allowed in the WebView are the single load that `render()` flags with `self.expect_load`, and `#anchor` clicks within the current page (`page_uri()`). Meta refresh, forms, iframes and new windows are all ignored. Link clicks go to `open_link()`:
 - A local `.md` file (`MD_SUFFIXES`) loads in the current window.
 - Any other local file is shown in its folder through `Gtk.FileLauncher.open_containing_folder`, never opened with its default app.
 - `EXTERNAL_SCHEMES` (`http`, `https`, `mailto`) open through `Gtk.UriLauncher`.

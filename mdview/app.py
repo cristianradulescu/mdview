@@ -1,4 +1,5 @@
 import os
+import stat
 import sys
 
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, WebKit
@@ -20,6 +21,7 @@ from .widgets import APP_CSS
 from .window import MD_SUFFIXES, ViewerWindow
 
 MAX_RECENT = 10
+STDIN_MISSING = GLib.Bytes.new(b"**Standard input is not available.**")
 # Settings key of the palette for the light (False) and dark (True) style.
 PALETTE_SETTING = {False: "palette-light", True: "palette-dark"}
 
@@ -35,7 +37,11 @@ class ViewerApp(Adw.Application):
     font_size = GObject.Property(type=float, default=DEFAULT_FONT_SIZE)
 
     def __init__(self):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+        # Command lines go to the running instance, with the caller's stdin.
+        super().__init__(
+            application_id=APP_ID,
+            flags=Gio.ApplicationFlags.HANDLES_OPEN | Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
+        )
         self.md = make_markdown()
         self.settings = Settings()
         # One palette per style, used while that style is on: {dark: key}.
@@ -157,6 +163,26 @@ class ViewerApp(Adw.Application):
 
     def do_activate(self):
         ViewerWindow(self).present()
+
+    def do_command_line(self, command_line):
+        """`mdview [FILE…]`: a window per argument; `-` reads stdin. Runs in
+        the primary instance, also for a later `mdview` started elsewhere:
+        GLib passes it that process's stdin and working folder."""
+        args = command_line.get_arguments()[1:]
+        if not args:
+            self.activate()
+        for arg in args:
+            win = ViewerWindow(self)
+            if arg == "-":
+                stdin = command_line.get_stdin()
+                if stdin:
+                    win.load_stream(stdin)
+                else:
+                    win.load_stream(Gio.MemoryInputStream.new_from_bytes(STDIN_MISSING))
+            else:
+                win.load(command_line.create_file_for_arg(arg))
+            win.present()
+        return 0
 
     def do_open(self, files, _n, _hint):
         for f in files:
@@ -307,5 +333,19 @@ class ViewerApp(Adw.Application):
         dialog.present(self.get_active_window())
 
 
+def stdin_has_input():
+    """Whether stdin is piped (`curl … | mdview`) or a redirected file
+    (`mdview < notes.md`). Not a terminal, and not /dev/null, which is what an
+    app launched from the desktop gets."""
+    try:
+        mode = os.fstat(sys.stdin.fileno()).st_mode
+    except (OSError, ValueError, AttributeError):
+        return False
+    return stat.S_ISFIFO(mode) or stat.S_ISREG(mode)
+
+
 def main():
-    return ViewerApp().run(sys.argv)
+    argv = sys.argv[:]
+    if len(argv) == 1 and stdin_has_input():
+        argv.append("-")
+    return ViewerApp().run(argv)

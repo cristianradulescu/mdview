@@ -37,6 +37,8 @@ First version.
   Gruvbox Light, Paraíso Light, Solarized Light, Stata Light, Tango and Xcode.
   Dark: Adwaita Dark, Catppuccin Mocha, Dracula, GitHub Dark, Gruvbox Dark,
   Monokai, Nord, One Dark, Paraíso Dark, Solarized Dark and Stata Dark.
+- Markdown from standard input: `curl -s URL | mdview` or `mdview -`. If
+  the viewer is already running, the text opens there in a new window.
 - Font picker for the document text and a text size row (8–48 pt), with
   `Ctrl++`, `Ctrl+-` and `Ctrl+0` shortcuts.
 - Empty-window page with an "Open…" button.

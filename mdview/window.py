@@ -18,6 +18,10 @@ from .widgets import FontSizeRow, ThemeSelector
 MD_PATTERNS = ("*.md", "*.markdown", "*.mdown", "*.mkd")
 MD_SUFFIXES = tuple(p[1:] for p in MD_PATTERNS)
 
+# Text read from stdin has no file: it is shown as this, at this page URI.
+STDIN_TITLE = "Standard Input"
+STDIN_URI = "about:blank"
+
 # Link schemes handed to the desktop (browser, mail client).
 EXTERNAL_SCHEMES = ("http", "https", "mailto")
 # Extra layer on top of the policy handler: no plugins, forms or <base>.
@@ -31,6 +35,8 @@ class ViewerWindow(Adw.ApplicationWindow):
         )
         self.md = app.md
         self.file = None
+        self.text = None  # the document read from stdin, when there's no file
+        self.reading = None  # the stdin read in progress, if any
         self.monitor = None
         self.reload_pending = False
 
@@ -101,8 +107,12 @@ class ViewerWindow(Adw.ApplicationWindow):
         )
         empty.set_child(empty_btn)
 
+        reading = Adw.StatusPage(title="Reading Standard Input")
+        reading.set_paintable(Adw.SpinnerPaintable(widget=reading))
+
         self.stack = Gtk.Stack()
         self.stack.add_named(empty, "empty")
+        self.stack.add_named(reading, "reading")
         self.stack.add_named(self.web, "doc")
 
         view = Adw.ToolbarView()
@@ -156,7 +166,7 @@ class ViewerWindow(Adw.ApplicationWindow):
 
     def restyle(self):
         self.update_web_background()
-        if self.file:
+        if self.has_document():
             self.reload_keep_scroll()
 
     # --- opening -----------------------------------------------------------
@@ -181,37 +191,79 @@ class ViewerWindow(Adw.ApplicationWindow):
     def on_open_recent(self, _action, param):
         self.load(Gio.File.new_for_uri(param.get_string()))
 
-    def load(self, gfile):
+    def has_document(self):
+        return self.file is not None or self.text is not None
+
+    def page_uri(self):
+        """Base URI of the rendered page: the file's, so relative links and
+        images resolve; text from stdin has nothing to resolve against."""
+        return self.file.get_uri() if self.file else STDIN_URI
+
+    def set_document(self, gfile, text):
         self.file = gfile
+        self.text = text
+        self.reading = None
         if self.monitor:
             self.monitor.cancel()
+            self.monitor = None
+
+    def show_title(self, name, folder):
+        self.set_title(name)
+        self.title.set_title(name)
+        self.title.set_subtitle(folder)
+
+    def load(self, gfile):
+        self.set_document(gfile, None)
         # Monitoring a file actually watches its directory, so atomic saves
         # (write temp + rename, as Neovim and most editors do) are caught too.
         self.monitor = gfile.monitor_file(Gio.FileMonitorFlags.NONE, None)
         self.monitor.connect("changed", self.on_file_changed)
 
-        name = gfile.get_basename()
-        self.set_title(name)
-        self.title.set_title(name)
         parent = gfile.get_parent()
         folder = (parent.get_path() or parent.get_uri()) if parent else ""
         home = GLib.get_home_dir()
         if folder == home or folder.startswith(home + os.sep):
             folder = "~" + folder[len(home) :]
-        self.title.set_subtitle(folder)
+        self.show_title(gfile.get_basename(), folder)
 
         Gtk.RecentManager.get_default().add_item(gfile.get_uri())
         self.lookup_action("reload").set_enabled(True)
         self.stack.set_visible_child_name("doc")
         self.render(0)
 
+    def load_stream(self, stream):
+        """Show the Markdown read from stream (the stdin of `mdview -`, or of
+        `curl … | mdview`), once it ends. It can't be reloaded or watched."""
+        self.set_document(None, None)
+        self.show_title(STDIN_TITLE, "")
+        self.lookup_action("reload").set_enabled(False)
+        self.stack.set_visible_child_name("reading")
+        out = Gio.MemoryOutputStream.new_resizable()
+        self.reading = out
+        flags = Gio.OutputStreamSpliceFlags.CLOSE_SOURCE | Gio.OutputStreamSpliceFlags.CLOSE_TARGET
+        out.splice_async(stream, flags, GLib.PRIORITY_DEFAULT, None, self.on_stream_read)
+
+    def on_stream_read(self, out, result):
+        try:
+            out.splice_finish(result)
+            text = (out.steal_as_bytes().get_data() or b"").decode("utf-8", errors="replace")
+        except GLib.Error as e:
+            text = f"**Could not read standard input:** {e.message}"
+        if self.reading is not out:
+            return  # another document was opened meanwhile
+        self.set_document(None, text)
+        self.stack.set_visible_child_name("doc")
+        self.render(0)
+
     # --- rendering ---------------------------------------------------------
     def render(self, scroll_y):
-        try:
-            _, data, _ = self.file.load_contents(None)
-            text = data.decode("utf-8", errors="replace")
-        except GLib.Error as e:
-            text = f"**Could not read file:** {e.message}"
+        text = self.text
+        if self.file:
+            try:
+                _, data, _ = self.file.load_contents(None)
+                text = data.decode("utf-8", errors="replace")
+            except GLib.Error as e:
+                text = f"**Could not read file:** {e.message}"
         tokens = self.md.parse(text)
         body = self.md.renderer.render(tokens, self.md.options, {})
         app = self.get_application()
@@ -233,7 +285,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.scroll_to = scroll_y
         self.expect_load = True
         self.load_serial += 1
-        self.web.load_html(html, self.file.get_uri())
+        self.web.load_html(html, self.page_uri())
 
     def on_load_changed(self, web, event):
         if event != WebKit.LoadEvent.FINISHED:
@@ -312,7 +364,7 @@ class ViewerWindow(Adw.ApplicationWindow):
 
     def reload_keep_scroll(self):
         self.reload_pending = False
-        if self.file:
+        if self.has_document():
             self.web.evaluate_javascript(
                 "window.scrollY", -1, None, None, None, self.on_scroll_read
             )
@@ -341,7 +393,7 @@ class ViewerWindow(Adw.ApplicationWindow):
             if self.expect_load and not link_clicked:  # our own load_html()
                 self.expect_load = False
                 return False
-            if self.file and target == self.file.get_uri() and "#" in uri:
+            if self.has_document() and target == self.page_uri() and "#" in uri:
                 return False  # in-page anchor
         decision.ignore()  # meta refresh, forms, iframes, new windows, ...
         if link_clicked:

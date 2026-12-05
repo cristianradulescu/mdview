@@ -25,6 +25,7 @@ changes on disk, so you can keep it open next to your editor while you write.
   and heading anchors, so `[link](#some-heading)` jumps to the heading.
 - Links to other `.md` files open in the viewer. All other links open in your
   default browser.
+- Markdown from standard input: `curl -s URL | mdview`.
 - The style, the palette of each style, the font and the text size are saved
   between sessions.
 
@@ -73,7 +74,13 @@ From the source folder:
 python3 -m mdview               # empty window, press Ctrl+O to open a file
 python3 -m mdview notes.md      # open a file directly
 python3 -m mdview a.md b.md     # each file opens in its own window
+curl -s https://raw.githubusercontent.com/OWNER/REPO/main/README.md | python3 -m mdview
+python3 -m mdview - < notes.md  # "-" reads standard input
 ```
+
+Piped text is read when no file is given, and `-` reads standard input
+explicitly. It is shown once the input ends, as "Standard Input". It can't
+be reloaded, and links and images with relative paths in it don't resolve.
 
 ### 4. Optional: Mermaid diagrams
 
