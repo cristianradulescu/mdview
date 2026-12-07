@@ -159,6 +159,9 @@ class ViewerApp(Adw.Application):
 
         self.set_accels_for_action("win.open", ["<Ctrl>o"])
         self.set_accels_for_action("win.reload", ["<Ctrl>r", "F5"])
+        self.set_accels_for_action("win.find", ["<Ctrl>f"])
+        self.set_accels_for_action("win.find-next", ["<Ctrl>g"])
+        self.set_accels_for_action("win.find-previous", ["<Ctrl><Shift>g"])
         self.set_accels_for_action("window.close", ["<Ctrl>w"])
         self.set_accels_for_action("app.quit", ["<Ctrl>q"])
         self.set_accels_for_action("app.shortcuts", ["<Ctrl>question"])
@@ -333,6 +336,15 @@ class ViewerApp(Adw.Application):
                     ("Scroll Up", None, "k"),
                     ("Go to Top", None, "g"),
                     ("Go to Bottom", None, "<Shift>g"),
+                ),
+            ),
+            (
+                "Find",
+                (
+                    ("Find", None, "<Ctrl>f slash"),
+                    ("Next Match", None, "<Ctrl>g n"),
+                    ("Previous Match", None, "<Shift><Ctrl>g <Shift>n"),
+                    ("Close Find Bar", None, "Escape"),
                 ),
             ),
             (

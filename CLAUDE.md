@@ -22,7 +22,7 @@ The version is `__version__` in `mdview/__init__.py`; `pyproject.toml` reads it 
 On the dev machine (Ubuntu 26.04), the WebKit 6.0 typelib (`gir1.2-webkit-6.0`) may be missing. The app then fails at `gi.require_version("WebKit", "6.0")`. To test the GTK side without it, stub the `WebKit` module before importing `mdview`:
 
 1. Patch `gi.require_version` so it skips `WebKit`.
-2. Put a fake module in `sys.modules["gi.repository.WebKit"]`. Its `WebView` must be a `Gtk.Box` subclass that accepts a `settings` keyword, declares `decide-policy` and `load-changed` signals, and has `load_html`, `set_background_color` and `evaluate_javascript`. The module also needs `Settings`, `PolicyDecisionType`, `NavigationType` and `LoadEvent`.
+2. Put a fake module in `sys.modules["gi.repository.WebKit"]`. Its `WebView` must be a `Gtk.Box` subclass that accepts a `settings` keyword, declares `decide-policy` and `load-changed` signals, and has `load_html`, `set_background_color`, `evaluate_javascript` and `get_find_controller` (an object with a `counted-matches` signal). The module also needs `Settings`, `PolicyDecisionType`, `NavigationType`, `LoadEvent` and `FindOptions`.
 
 Use `Gtk.WidgetPaintable` with `get_renderer().render_texture(...).save_to_png()` to capture widgets or popovers as images for visual checks. Point `app.settings.path` at a scratch location so tests don't overwrite the user's real settings.
 
@@ -60,7 +60,7 @@ Each `ViewerWindow` owns:
 
 All three end in `restyle_windows()`, which makes every window re-render.
 
-Per-document actions are **win** actions (`win.open`, `win.open-recent` with a URI string target, `win.reload`). This is why the shared recent menu can use `win.open-recent`: GTK resolves it against whichever window shows the menu.
+Per-document actions are **win** actions (`win.open`, `win.open-recent` with a URI string target, `win.reload`, `win.find`, `win.find-next`, `win.find-previous`). This is why the shared recent menu can use `win.open-recent`: GTK resolves it against whichever window shows the menu.
 
 **Command line and stdin.** The app has `HANDLES_COMMAND_LINE` (and `HANDLES_OPEN`), so `do_command_line()` runs in the primary instance for every `mdview …`, including one started later from another terminal: GLib forwards that process's arguments, working folder and stdin. Each argument gets a window: `-` calls `load_stream(command_line.get_stdin())`, anything else `create_file_for_arg()`. `main()` adds `-` when there are no arguments and stdin is a pipe or a regular file (`stdin_has_input()`). A desktop launch has `/dev/null` there, which stays an empty window. `load_stream()` shows a spinner page, splices the stream into a `Gio.MemoryOutputStream`, and renders once it ends. `self.reading` drops the result if another document was opened meanwhile. `win.reload` is disabled for stdin text, but restyles still re-render it.
 
@@ -87,6 +87,14 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 - Everything runs in the `MERMAID_WORLD` script world, apart from the page. A named world only keeps its globals while a `UserScript` holds it: a library loaded with `evaluate_javascript` alone would be gone by the next call. The library would also draw on load by itself, so the user script ends with `startOnLoad: false`.
 - On `LoadEvent.FINISHED`, `run_mermaid()` calls `MERMAID_RUN` with `call_async_javascript_function` (it awaits the promise): `securityLevel: "strict"`, theme `default` or `dark` (stock Mermaid themes, not the page's palette), each `pre` replaced by a `div.mermaid` with the SVG, or marked `.failed` with a `.mermaid-error` note. The scroll position is restored there, after the page height has changed. `load_serial` lets a late callback tell whether its page is still the current one.
 
+**Find.** A `Gtk.SearchBar` (`self.find_bar`) under the header bar, driven by the WebView's `WebKit.FindController` (`self.finder`), with `FIND_OPTIONS` (any case, wrap around).
+- `win.find` (Ctrl+F) opens it and selects the entry's text; the header bar's search toggle button is bound to its `search-mode-enabled`. Both are disabled while there's no document.
+- `search-changed` runs `find()`: `search()` highlights and selects the first match, `count_matches()` fills the count label through `counted-matches` (`MAX_MATCHES` or more show as "1000+").
+- Enter / `win.find-next` (Ctrl+G) and Shift+Enter / `win.find-previous` (Shift+Ctrl+G) call `search_next()` / `search_previous()`, or `find()` first if the entry's text hasn't been searched yet (`search-changed` is delayed).
+- Vim-style keys in `on_key_pressed()` (`FIND_KEYS`, skipped like the scroll keys while typing): `/` calls `show_find(from_slash=True)`, after which Enter (`on_find_activate()`) searches and gives the focus back to the page instead of stepping; `n` / `N` step while `win.find-next` is enabled, that is while the bar is open with text.
+- Escape closes the bar: in the entry through `connect_entry()`, in the page through a capture-phase controller on the WebView (not on the window, whose controllers also see keys typed in popovers). Closing clears the entry (GtkSearchBar does that) and the highlights.
+- A re-render drops the highlights; `on_load_changed` only recounts, so a live reload doesn't jump to the first match.
+
 **Links and navigation.** `on_decide_policy` denies by default. The only navigations allowed in the WebView are the single load that `render()` flags with `self.expect_load`, and `#anchor` clicks within the current page (`page_uri()`). Meta refresh, forms, iframes and new windows are all ignored. Link clicks go to `open_link()`:
 - A local `.md` file (`MD_SUFFIXES`) loads in the current window.
 - Any other local file is shown in its folder through `Gtk.FileLauncher.open_containing_folder`, never opened with its default app.
@@ -96,7 +104,7 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 **Header bar (modeled on GNOME Text Editor).**
 - Start: an `Adw.SplitButton` "Open". Its menu is the shared recent-files menu.
 - Title: an `Adw.WindowTitle` showing the file name, with the folder (shortened with `~`) as subtitle.
-- End: a primary `Gtk.MenuButton`. Its popover is a `Gtk.PopoverMenu` built from a `Gio.Menu`. Two menu items carry the `custom` attribute, `"theme"` (followed by "Palette…") and `"font-size"`, and `popover.add_child()` fills them with `ThemeSelector` and `FontSizeRow`. `app.choose-font` opens `Gtk.FontDialog.choose_family`, which picks only the family; size has its own actions (`app.font-size-increase` / `-decrease` / `-reset`).
+- End: the find toggle button, then (outermost) a primary `Gtk.MenuButton`. The menu button's popover is a `Gtk.PopoverMenu` built from a `Gio.Menu`. Two menu items carry the `custom` attribute, `"theme"` (followed by "Palette…") and `"font-size"`, and `popover.add_child()` fills them with `ThemeSelector` and `FontSizeRow`. `app.choose-font` opens `Gtk.FontDialog.choose_family`, which picks only the family; size has its own actions (`app.font-size-increase` / `-decrease` / `-reset`).
 - `ThemeSelector`'s round buttons are styled by `APP_CSS`, which is loaded once in `do_startup`.
 
 **Menu labels.** `Gio.Menu` labels treat `_` as a mnemonic marker. Pass file names through `menu_label()`, which escapes it.

@@ -13,6 +13,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   column, as before; wide lets it fill the whole window. The choice is saved.
 - Vim-style scrolling: `j` scrolls down and `k` scrolls up; `g` goes to the top
   and `G` to the bottom.
+- Find in the document: `Ctrl+F` or the search button in the header bar opens
+  a find bar that highlights every match and counts them. `Enter` or `Ctrl+G`
+  goes to the next match, `Shift+Enter` or `Shift+Ctrl+G` to the previous one,
+  and `Escape` closes the bar. Matching ignores case. Vim-style, `/` opens the
+  bar too; there, `Enter` goes back to the page, where `n` and `N` go to the
+  next and previous match.
 
 ## [0.1.0] - 2026-12-06
 

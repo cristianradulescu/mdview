@@ -1,7 +1,7 @@
 import os
 import sys
 
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, WebKit
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, WebKit
 
 from .mermaid import (
     MERMAID_DOCS,
@@ -27,17 +27,23 @@ EXTERNAL_SCHEMES = ("http", "https", "mailto")
 # Extra layer on top of the policy handler: no plugins, forms or <base>.
 PAGE_CSP = "object-src 'none'; form-action 'none'; base-uri 'none'"
 
-# Vim-style scrolling: key to the script that scrolls the page.
+# Vim-style keys. Scrolling: key to the script that scrolls the page.
 SCROLL_KEYS = {
     Gdk.KEY_j: "scrollBy(0, 60)",
     Gdk.KEY_k: "scrollBy(0, -60)",
     Gdk.KEY_g: "scrollTo(0, 0)",
     Gdk.KEY_G: "scrollTo(0, document.documentElement.scrollHeight)",
 }
-# Shift is left out: it is part of G.
-SCROLL_KEY_BLOCKERS = (
+# Find: / opens the find bar, n and N go to the next and previous match.
+FIND_KEYS = (Gdk.KEY_slash, Gdk.KEY_n, Gdk.KEY_N)
+# Shift is left out: it is part of G and N, and of / on some layouts.
+VIM_KEY_BLOCKERS = (
     Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK
 )
+
+# Find in page: any case, wrapping around past either end of the page.
+FIND_OPTIONS = WebKit.FindOptions.CASE_INSENSITIVE | WebKit.FindOptions.WRAP_AROUND
+MAX_MATCHES = 1000  # matches counted; more show as "1000+"
 
 
 class ViewerWindow(Adw.ApplicationWindow):
@@ -51,16 +57,22 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.reading = None  # the stdin read in progress, if any
         self.monitor = None
         self.reload_pending = False
+        self.find_from_slash = False  # opened with /: Enter goes back to the page
 
         for name, callback, ptype in (
             ("open", lambda *_: self.choose_file(), None),
             ("open-recent", self.on_open_recent, GLib.VariantType("s")),
             ("reload", lambda *_: self.reload_keep_scroll(), None),
+            ("find", lambda *_: self.show_find(), None),
+            ("find-next", lambda *_: self.find_step(True), None),
+            ("find-previous", lambda *_: self.find_step(False), None),
         ):
             action = Gio.SimpleAction.new(name, ptype)
             action.connect("activate", callback)
             self.add_action(action)
         self.lookup_action("reload").set_enabled(False)
+        for name in ("find", "find-next", "find-previous"):
+            self.lookup_action(name).set_enabled(False)
 
         header = Adw.HeaderBar()
 
@@ -88,6 +100,12 @@ class ViewerWindow(Adw.ApplicationWindow):
         )
         header.pack_end(menu_btn)
 
+        # Its active state follows the find bar's, set up below.
+        self.find_btn = Gtk.ToggleButton(
+            icon_name="edit-find-symbolic", tooltip_text="Find (Ctrl+F)", sensitive=False
+        )
+        header.pack_end(self.find_btn)
+
         # Documents may come from anywhere: scripts in their markup never run.
         # The app's own evaluate_javascript() calls still work with this off.
         web_settings = WebKit.Settings(enable_javascript_markup=False)
@@ -98,6 +116,17 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.scroll_to = 0  # restored once the rendered page finishes loading
         self.mermaid = None  # the library's UserScript, if this page has diagrams
         self.load_serial = 0  # tells a finished Mermaid run whether its page is current
+
+        self.finder = self.web.get_find_controller()
+        self.finder.connect("counted-matches", self.on_counted_matches)
+
+        self.find_bar = self.build_find_bar()
+        self.find_bar.bind_property(
+            "search-mode-enabled",
+            self.find_btn,
+            "active",
+            GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
+        )
 
         self.mermaid_banner = Adw.Banner(
             title="Mermaid is not installed, so diagrams are shown as source",
@@ -129,6 +158,7 @@ class ViewerWindow(Adw.ApplicationWindow):
 
         view = Adw.ToolbarView()
         view.add_top_bar(header)
+        view.add_top_bar(self.find_bar)
         view.add_top_bar(self.mermaid_banner)
         view.set_content(self.stack)
         self.set_content(view)
@@ -139,6 +169,11 @@ class ViewerWindow(Adw.ApplicationWindow):
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.on_key_pressed)
         self.add_controller(keys)
+        # Escape in the page closes the find bar. Not on the window: keys
+        # typed in its popovers (the main menu) pass through the window too.
+        page_keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        page_keys.connect("key-pressed", self.on_page_key_pressed)
+        self.web.add_controller(page_keys)
 
     def build_main_menu(self):
         menu = Gio.Menu()
@@ -176,6 +211,36 @@ class ViewerWindow(Adw.ApplicationWindow):
         popover.add_child(ThemeSelector(), "theme")
         popover.add_child(FontSizeRow(self.get_application()), "font-size")
         return popover
+
+    def build_find_bar(self):
+        self.find_entry = Gtk.SearchEntry(placeholder_text="Find in Document", width_chars=30)
+        self.find_entry.connect("search-changed", lambda *_: self.find())
+        self.find_entry.connect("activate", lambda *_: self.on_find_activate())
+        self.find_entry.connect("next-match", lambda *_: self.find_step(True))
+        self.find_entry.connect("previous-match", lambda *_: self.find_step(False))
+        # Capture phase: the entry's text field would take Enter first.
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.on_find_key_pressed)
+        self.find_entry.add_controller(keys)
+
+        nav = Gtk.Box(css_classes=["linked"])
+        for icon, tooltip, action in (
+            ("go-up-symbolic", "Previous Match (Shift+Ctrl+G)", "win.find-previous"),
+            ("go-down-symbolic", "Next Match (Ctrl+G)", "win.find-next"),
+        ):
+            nav.append(Gtk.Button(icon_name=icon, tooltip_text=tooltip, action_name=action))
+
+        # Wide enough for "1000+ matches", so the bar doesn't shift as it changes.
+        self.find_count = Gtk.Label(xalign=0, width_chars=13, css_classes=["dim-label", "numeric"])
+
+        box = Gtk.Box(spacing=6)
+        box.append(self.find_entry)
+        box.append(nav)
+        box.append(self.find_count)
+        bar = Gtk.SearchBar(child=box, show_close_button=True)
+        bar.connect_entry(self.find_entry)  # Escape in the entry closes the bar
+        bar.connect("notify::search-mode-enabled", self.on_find_bar_toggled)
+        return bar
 
     # --- styling -----------------------------------------------------------
     def update_web_background(self):
@@ -229,6 +294,11 @@ class ViewerWindow(Adw.ApplicationWindow):
         if self.monitor:
             self.monitor.cancel()
             self.monitor = None
+        has_document = self.has_document()
+        self.lookup_action("find").set_enabled(has_document)
+        self.find_btn.set_sensitive(has_document)
+        if not has_document:
+            self.find_bar.set_search_mode(False)
 
     def show_title(self, name, folder):
         self.set_title(name)
@@ -313,6 +383,8 @@ class ViewerWindow(Adw.ApplicationWindow):
     def on_load_changed(self, web, event):
         if event != WebKit.LoadEvent.FINISHED:
             return
+        if self.find_bar.get_search_mode():
+            self.count_matches()  # the highlights went with the old page
         if self.mermaid:
             self.run_mermaid()
         elif self.scroll_to:
@@ -400,18 +472,128 @@ class ViewerWindow(Adw.ApplicationWindow):
             y = 0
         self.render(y)
 
+    # --- find ----------------------------------------------------------------
+    def show_find(self, from_slash=False):
+        """Ctrl+F or /: open the find bar, or go back to it, with its text
+        selected."""
+        self.find_from_slash = from_slash
+        self.find_bar.set_search_mode(True)
+        self.find_entry.grab_focus()
+        self.find_entry.select_region(0, -1)
+
+    def on_find_bar_toggled(self, bar, _pspec):
+        """Closing the bar clears the entry (GtkSearchBar does that) and the
+        highlights, and gives the focus back to the page."""
+        self.update_find_actions()
+        if not bar.get_search_mode():
+            self.find_from_slash = False
+            self.finder.search_finish()
+            if self.stack.get_visible_child_name() == "doc":
+                self.web.grab_focus()
+
+    def find(self):
+        """Highlight the entry's text in the page, select its first match and
+        count them all."""
+        text = self.find_entry.get_text()
+        if text:
+            self.finder.search(text, FIND_OPTIONS, MAX_MATCHES)
+            self.count_matches()
+        else:
+            self.finder.search_finish()
+            self.show_match_count(None)
+        self.update_find_actions()
+
+    def on_find_activate(self):
+        """Enter: the next match. After /, as in Vim, it ends the typing
+        instead: the focus goes back to the page, where n and N step."""
+        if not self.find_from_slash:
+            self.find_step(True)
+            return
+        text = self.find_entry.get_text()
+        if text and self.finder.get_search_text() != text:
+            self.find()
+        self.web.grab_focus()
+
+    def find_step(self, forward):
+        text = self.find_entry.get_text()
+        if not text:
+            return
+        if self.finder.get_search_text() != text:
+            self.find()  # typed text the delayed search-changed hasn't searched yet
+        elif forward:
+            self.finder.search_next()
+        else:
+            self.finder.search_previous()
+
+    def count_matches(self):
+        text = self.find_entry.get_text()
+        if text:
+            self.finder.count_matches(text, FIND_OPTIONS, MAX_MATCHES)
+
+    def on_counted_matches(self, _finder, count):
+        if self.find_bar.get_search_mode() and self.find_entry.get_text():
+            self.show_match_count(count)
+
+    def show_match_count(self, count):
+        """count: the number of matches, or None for no search."""
+        if count is None:
+            label = ""
+        elif count == 0:
+            label = "No matches"
+        elif count == 1:
+            label = "1 match"
+        elif count >= MAX_MATCHES:
+            label = f"{MAX_MATCHES}+ matches"
+        else:
+            label = f"{count} matches"
+        self.find_count.set_label(label)
+        if count == 0:
+            self.find_entry.add_css_class("error")
+        else:
+            self.find_entry.remove_css_class("error")
+
+    def update_find_actions(self):
+        active = self.find_bar.get_search_mode() and bool(self.find_entry.get_text())
+        self.lookup_action("find-next").set_enabled(active)
+        self.lookup_action("find-previous").set_enabled(active)
+
+    def on_find_key_pressed(self, _controller, keyval, _keycode, state):
+        """Shift+Enter in the entry goes to the previous match."""
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and state & Gdk.ModifierType.SHIFT_MASK:
+            self.find_step(False)
+            return True
+        return False
+
+    def on_page_key_pressed(self, _controller, keyval, _keycode, _state):
+        if keyval == Gdk.KEY_Escape and self.find_bar.get_search_mode():
+            self.find_bar.set_search_mode(False)
+            return True
+        return False
+
     # --- keyboard ----------------------------------------------------------
     def on_key_pressed(self, _controller, keyval, _keycode, state):
-        """j / k / g / G scroll the page, unless they're being typed somewhere."""
+        """Vim-style keys, unless they're being typed somewhere: j / k / g / G
+        scroll the page, / opens the find bar, n / N go to the next / previous
+        match while it has text."""
         script = SCROLL_KEYS.get(keyval)
         if (
-            script is None
-            or state & SCROLL_KEY_BLOCKERS
+            (script is None and keyval not in FIND_KEYS)
+            or state & VIM_KEY_BLOCKERS
             or self.stack.get_visible_child_name() != "doc"
             or self.get_visible_dialog()
             or isinstance(self.get_focus(), Gtk.Editable)
         ):
             return False
+        if keyval == Gdk.KEY_slash:
+            if not self.lookup_action("find").get_enabled():
+                return False
+            self.show_find(from_slash=True)
+            return True
+        if keyval in (Gdk.KEY_n, Gdk.KEY_N):
+            if not self.lookup_action("find-next").get_enabled():
+                return False
+            self.find_step(keyval == Gdk.KEY_n)
+            return True
         self.web.evaluate_javascript(script, -1, None, None, None, None, None)
         return True
 

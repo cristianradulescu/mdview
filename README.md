@@ -135,17 +135,24 @@ Notable changes go in `CHANGELOG.md`.
 
 ## Keyboard shortcuts
 
-| Shortcut          | Action              |
-|-------------------|---------------------|
-| `Ctrl+O`          | Open a file         |
-| `Ctrl+R` / `F5`   | Reload              |
-| `Ctrl++`          | Larger text         |
-| `Ctrl+-`          | Smaller text        |
-| `Ctrl+0`          | Reset text size     |
-| `F10`             | Main menu           |
-| `Ctrl+?`          | Keyboard shortcuts  |
-| `Ctrl+W`          | Close window        |
-| `Ctrl+Q`          | Quit                |
+| Shortcut          | Action                |
+|-------------------|-----------------------|
+| `Ctrl+O`          | Open a file           |
+| `Ctrl+R` / `F5`   | Reload                |
+| `Ctrl+F`          | Find                  |
+| `Ctrl+G`          | Next match            |
+| `Shift+Ctrl+G`    | Previous match        |
+| `j` / `k`         | Scroll down / up      |
+| `g` / `G`         | Go to top / bottom    |
+| `/`               | Find, Vim-style       |
+| `n` / `N`         | Next / previous match |
+| `Ctrl++`          | Larger text           |
+| `Ctrl+-`          | Smaller text          |
+| `Ctrl+0`          | Reset text size       |
+| `F10`             | Main menu             |
+| `Ctrl+?`          | Keyboard shortcuts    |
+| `Ctrl+W`          | Close window          |
+| `Ctrl+Q`          | Quit                  |
 
 ## Configuration
 
