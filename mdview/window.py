@@ -27,6 +27,18 @@ EXTERNAL_SCHEMES = ("http", "https", "mailto")
 # Extra layer on top of the policy handler: no plugins, forms or <base>.
 PAGE_CSP = "object-src 'none'; form-action 'none'; base-uri 'none'"
 
+# Vim-style scrolling: key to the script that scrolls the page.
+SCROLL_KEYS = {
+    Gdk.KEY_j: "scrollBy(0, 60)",
+    Gdk.KEY_k: "scrollBy(0, -60)",
+    Gdk.KEY_g: "scrollTo(0, 0)",
+    Gdk.KEY_G: "scrollTo(0, document.documentElement.scrollHeight)",
+}
+# Shift is left out: it is part of G.
+SCROLL_KEY_BLOCKERS = (
+    Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK
+)
+
 
 class ViewerWindow(Adw.ApplicationWindow):
     def __init__(self, app):
@@ -121,6 +133,12 @@ class ViewerWindow(Adw.ApplicationWindow):
         view.set_content(self.stack)
         self.set_content(view)
         self.update_web_background()
+
+        # Capture phase, so the keys work wherever the focus is in the window,
+        # not only once the page has been clicked.
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.on_key_pressed)
+        self.add_controller(keys)
 
     def build_main_menu(self):
         menu = Gio.Menu()
@@ -381,6 +399,21 @@ class ViewerWindow(Adw.ApplicationWindow):
         except GLib.Error:
             y = 0
         self.render(y)
+
+    # --- keyboard ----------------------------------------------------------
+    def on_key_pressed(self, _controller, keyval, _keycode, state):
+        """j / k / g / G scroll the page, unless they're being typed somewhere."""
+        script = SCROLL_KEYS.get(keyval)
+        if (
+            script is None
+            or state & SCROLL_KEY_BLOCKERS
+            or self.stack.get_visible_child_name() != "doc"
+            or self.get_visible_dialog()
+            or isinstance(self.get_focus(), Gtk.Editable)
+        ):
+            return False
+        self.web.evaluate_javascript(script, -1, None, None, None, None, None)
+        return True
 
     # --- links -------------------------------------------------------------
     def on_decide_policy(self, _web, decision, dtype):

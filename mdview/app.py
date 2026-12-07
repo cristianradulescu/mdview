@@ -324,7 +324,17 @@ class ViewerApp(Adw.Application):
     def show_shortcuts(self, *_):
         dialog = Adw.ShortcutsDialog()
         for title, items in (
-            ("Document", (("Open a File", "win.open"), ("Reload", "win.reload"))),
+            (
+                "Document",
+                (
+                    ("Open a File", "win.open"),
+                    ("Reload", "win.reload"),
+                    ("Scroll Down", None, "j"),
+                    ("Scroll Up", None, "k"),
+                    ("Go to Top", None, "g"),
+                    ("Go to Bottom", None, "<Shift>g"),
+                ),
+            ),
             (
                 "Text Size",
                 (

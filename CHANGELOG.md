@@ -11,6 +11,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Narrow and wide text in the main menu. Narrow keeps the text in a centered
   column, as before; wide lets it fill the whole window. The choice is saved.
+- Vim-style scrolling: `j` scrolls down and `k` scrolls up; `g` goes to the top
+  and `G` to the bottom.
 
 ## [0.1.0] - 2026-12-06
 
