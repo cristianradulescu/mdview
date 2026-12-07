@@ -13,8 +13,9 @@ changes on disk, so you can keep it open next to your editor while you write.
     opens the **Palette** dialog, which previews each color palette with a
     code sample. The light and the dark style each keep their own palette
     (Catppuccin Latte and Mocha, Dracula, Nord, Solarized, Gruvbox and more).
-    The menu also has a text size row (− 16 pt +) and a font picker for the
-    document text.
+    The menu also has a text size row (− 16 pt +), a font picker for the
+    document text, and a choice between narrow text (a centered column) and
+    wide text (the full window width).
 - Live reload that keeps your scroll position. It also catches the atomic saves
   that Neovim and most other editors do.
 - Syntax highlighting for fenced code blocks, using Pygments.
@@ -26,7 +27,8 @@ changes on disk, so you can keep it open next to your editor while you write.
 - Links to other `.md` files open in the viewer. All other links open in your
   default browser.
 - Markdown from standard input: `curl -s URL | mdview`.
-- The style, the palette of each style, the font and the text size are saved
+- The style, the palette of each style, the font, the text size and the text
+  width are saved
   between sessions.
 
 ## Requirements
@@ -156,6 +158,7 @@ palette-light=adwaita     # a light palette, e.g. catppuccin-latte, solarized-li
 palette-dark=adwaita-dark # a dark palette, e.g. catppuccin-mocha, dracula, nord
 font=                     # font family name; empty = default (Ubuntu, Cantarell, …)
 font-size=16              # points, 8–48
+page-width=narrow         # narrow (centered column) | wide (full window)
 ```
 
 You can change all of these from the main menu, so you don't need to edit this

@@ -24,6 +24,7 @@ MAX_RECENT = 10
 STDIN_MISSING = GLib.Bytes.new(b"**Standard input is not available.**")
 # Settings key of the palette for the light (False) and dark (True) style.
 PALETTE_SETTING = {False: "palette-light", True: "palette-dark"}
+PAGE_WIDTHS = ("narrow", "wide")
 
 
 def menu_label(text):
@@ -56,6 +57,10 @@ class ViewerApp(Adw.Application):
         except ValueError:
             size = DEFAULT_FONT_SIZE
         self.font_size = min(max(size, MIN_FONT_SIZE), MAX_FONT_SIZE)
+        # "narrow": a centered column of text; "wide": the whole window.
+        self.page_width = self.settings.get("page-width", "narrow")
+        if self.page_width not in PAGE_WIDTHS:
+            self.page_width = "narrow"
         self.recent_menu = Gio.Menu()
         self.mermaid = (None, None, None)  # (path, mtime, UserScript) once found
 
@@ -124,6 +129,12 @@ class ViewerApp(Adw.Application):
         )
         palette_action.connect("change-state", self.on_palette_changed)
         self.add_action(palette_action)
+
+        width_action = Gio.SimpleAction.new_stateful(
+            "page-width", GLib.VariantType("s"), GLib.Variant.new_string(self.page_width)
+        )
+        width_action.connect("change-state", self.on_page_width_changed)
+        self.add_action(width_action)
 
         for name, callback in (
             ("about", self.show_about),
@@ -222,6 +233,15 @@ class ViewerApp(Adw.Application):
         self.palettes[dark] = key
         self.settings.set(PALETTE_SETTING[dark], key)
         action.set_state(GLib.Variant.new_string(self.palette))
+        self.restyle_windows()
+
+    def on_page_width_changed(self, action, value):
+        width = value.get_string()
+        if width not in PAGE_WIDTHS:
+            return
+        action.set_state(value)
+        self.page_width = width
+        self.settings.set("page-width", width)
         self.restyle_windows()
 
     def choose_palette(self, *_):

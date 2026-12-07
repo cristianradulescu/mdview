@@ -53,11 +53,12 @@ Each `ViewerWindow` owns:
 - its document: a file (`self.file`, with a `Gio.FileMonitor`) or text read from stdin (`self.text`); `has_document()` is true for either
 - a `WebKit.WebView` inside a `Gtk.Stack`: an `Adw.StatusPage` while no file is open, the WebView once one is
 
-**Actions.** Style and palette are stateful **app** actions:
+**Actions.** Style, palette and text width are stateful **app** actions:
 - `app.color-scheme`: `follow` / `light` / `dark`
 - `app.palette`: a key of `PALETTES`. Its state is always the current style's palette. Changing it stores the key for the style it belongs to (settings `palette-light` / `palette-dark`). On `Adw.StyleManager` `notify::dark`, `on_dark_changed()` sets the state to the other style's palette.
+- `app.page-width`: `narrow` / `wide` (setting `page-width`), the "Narrow Text" / "Wide Text" radio items of the main menu. `page_css()` gives the body `max-width: 52rem` or `none`.
 
-Both end in `restyle_windows()`, which makes every window re-render.
+All three end in `restyle_windows()`, which makes every window re-render.
 
 Per-document actions are **win** actions (`win.open`, `win.open-recent` with a URI string target, `win.reload`). This is why the shared recent menu can use `win.open-recent`: GTK resolves it against whichever window shows the menu.
 

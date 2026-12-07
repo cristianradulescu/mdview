@@ -140,6 +140,11 @@ class ViewerWindow(Adw.ApplicationWindow):
         font.append("Use _Default Font", "app.reset-font")
         menu.append_section(None, font)
 
+        width = Gio.Menu()
+        width.append("_Narrow Text", "app.page-width::narrow")
+        width.append("_Wide Text", "app.page-width::wide")
+        menu.append_section(None, width)
+
         doc = Gio.Menu()
         doc.append("_Reload", "win.reload")
         menu.append_section(None, doc)
@@ -267,7 +272,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         tokens = self.md.parse(text)
         body = self.md.renderer.render(tokens, self.md.options, {})
         app = self.get_application()
-        css = page_css(app.palette, app.font_family, app.font_size)
+        css = page_css(app.palette, app.font_family, app.font_size, app.page_width == "wide")
         diagrams = has_mermaid(tokens)
         self.mermaid = app.mermaid_script() if diagrams else None
         self.mermaid_banner.set_revealed(diagrams and not self.mermaid)

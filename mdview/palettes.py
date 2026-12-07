@@ -146,7 +146,7 @@ MIN_FONT_SIZE, MAX_FONT_SIZE = 8.0, 48.0
 BASE_CSS = """
 :root { color-scheme: %(scheme)s; }
 html { background: %(bg)s; color: %(fg)s; }
-body { max-width: 52rem; margin: 2rem auto; padding: 0 1.5rem;
+body { max-width: %(width)s; margin: 2rem auto; padding: 0 1.5rem;
        font-family: %(font)s; font-size: %(size)gpt; line-height: 1.8;
        overflow-wrap: break-word; }
 pre, code { font-family: "JetBrainsMonoNL Nerd Font", "DejaVu Sans Mono", monospace; }
@@ -202,7 +202,8 @@ def css_font_stack(family):
     return f'"{quoted}", {DEFAULT_FONTS}'
 
 
-def page_css(palette, font_family, font_size):
+def page_css(palette, font_family, font_size, wide=False):
+    """wide: the text fills the window instead of a centered column."""
     dark = is_dark(palette)
     bg, fg = page_colors(palette)
     css = BASE_CSS % {
@@ -212,6 +213,7 @@ def page_css(palette, font_family, font_size):
         "link": LINK_COLOR[dark],
         "font": css_font_stack(font_family),
         "size": font_size,
+        "width": "none" if wide else "52rem",
     }
     for kind, (_title, light, dark_color) in ALERTS.items():
         color = dark_color if dark else light
