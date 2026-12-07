@@ -22,7 +22,7 @@ The version is `__version__` in `mdview/__init__.py`; `pyproject.toml` reads it 
 On the dev machine (Ubuntu 26.04), the WebKit 6.0 typelib (`gir1.2-webkit-6.0`) may be missing. The app then fails at `gi.require_version("WebKit", "6.0")`. To test the GTK side without it, stub the `WebKit` module before importing `mdview`:
 
 1. Patch `gi.require_version` so it skips `WebKit`.
-2. Put a fake module in `sys.modules["gi.repository.WebKit"]`. Its `WebView` must be a `Gtk.Box` subclass that accepts a `settings` keyword, declares `decide-policy` and `load-changed` signals, and has `load_html`, `set_background_color`, `evaluate_javascript` and `get_find_controller` (an object with a `counted-matches` signal). The module also needs `Settings`, `PolicyDecisionType`, `NavigationType`, `LoadEvent` and `FindOptions`.
+2. Put a fake module in `sys.modules["gi.repository.WebKit"]`. Its `WebView` must be a `Gtk.Box` subclass that accepts a `settings` keyword, declares `decide-policy` and `load-changed` signals, and has `load_html`, `set_background_color`, `evaluate_javascript`, `get_find_controller` (an object with a `counted-matches` signal) and `get_user_content_manager` (an object with `register_script_message_handler`, `add_script`, `remove_all_scripts` and a `script-message-received::scroll` signal). The module also needs `Settings`, `PolicyDecisionType`, `NavigationType`, `LoadEvent`, `FindOptions`, and `UserScript.new_for_world` with `UserContentInjectedFrames` and `UserScriptInjectionTime`.
 
 Use `Gtk.WidgetPaintable` with `get_renderer().render_texture(...).save_to_png()` to capture widgets or popovers as images for visual checks. Point `app.settings.path` at a scratch location so tests don't overwrite the user's real settings.
 
@@ -32,7 +32,7 @@ Use `Gtk.WidgetPaintable` with `get_renderer().render_texture(...).save_to_png()
 - `__main__.py`: `python3 -m mdview`.
 - `app.py`: `ViewerApp` (shared state, app actions, font, recent files, About and Shortcuts dialogs) and `main()`.
 - `window.py`: `ViewerWindow` (header bar, rendering, reload, Mermaid run, link policy), plus `MD_SUFFIXES`, `EXTERNAL_SCHEMES` and `PAGE_CSP`.
-- `markdown.py`: `make_markdown()`, `github_alerts()`, `GithubLinkify`, `highlight_code()`, `ALERTS`.
+- `markdown.py`: `make_markdown()`, `github_alerts()`, `GithubLinkify`, `highlight_code()`, `count_words()`, `ALERTS`.
 - `palettes.py`: `PALETTES`, the Catppuccin styles, `BASE_CSS`, font constants, `page_colors()` and `page_css()`.
 - `palette_dialog.py`: `PaletteDialog` and its `PaletteCard`s.
 - `mermaid.py`: the `MERMAID_*` constants and `has_mermaid()`.
@@ -94,6 +94,11 @@ Per-document actions are **win** actions (`win.open`, `win.open-recent` with a U
 - Vim-style keys in `on_key_pressed()` (`FIND_KEYS`, skipped like the scroll keys while typing): `/` calls `show_find(from_slash=True)`, after which Enter (`on_find_activate()`) searches and gives the focus back to the page instead of stepping; `n` / `N` step while `win.find-next` is enabled, that is while the bar is open with text.
 - Escape closes the bar: in the entry through `connect_entry()`, in the page through a capture-phase controller on the WebView (not on the window, whose controllers also see keys typed in popovers). Closing clears the entry (GtkSearchBar does that) and the highlights.
 - A re-render drops the highlights; `on_load_changed` only recounts, so a live reload doesn't jump to the first match.
+
+**Status bar.** The bottom bar of the window's `Adw.ToolbarView`, revealed while there's a document (`set_document()`).
+- Left: `self.stats` ("N lines · N words"), set by `render()` from the source's lines and `count_words(tokens)` (text, inline code and code blocks, not the Markdown syntax), then " · N%" once the page reports its scroll progress.
+- The progress comes from `SCROLL_PROGRESS_JS`, a `UserScript` in its own world (`STATUS_WORLD`), added again after every `remove_all_scripts()`. On scroll, resize and body size changes (images, Mermaid) it posts the percentage to the `scroll` script message handler, which `on_scroll_message()` receives. A page that fits without scrolling is 100%.
+- Right: "Loaded <time>" or "Reloaded <time>" (`%X`, the locale's time). `load()` / `on_stream_read()` and `reload_document()` (`win.reload`, file changes) set `self.loaded_as`, and the next `render()` stamps it. Restyles go straight to `reload_keep_scroll()` and leave the time alone.
 
 **Links and navigation.** `on_decide_policy` denies by default. The only navigations allowed in the WebView are the single load that `render()` flags with `self.expect_load`, and `#anchor` clicks within the current page (`page_uri()`). Meta refresh, forms, iframes and new windows are all ignored. Link clicks go to `open_link()`:
 - A local `.md` file (`MD_SUFFIXES`) loads in the current window.

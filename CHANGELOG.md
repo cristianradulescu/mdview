@@ -19,6 +19,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   and `Escape` closes the bar. Matching ignores case. Vim-style, `/` opens the
   bar too; there, `Enter` goes back to the page, where `n` and `N` go to the
   next and previous match.
+- A status bar under the document: the number of lines and words and how far
+  you've scrolled on the left, the time the document was loaded or last
+  reloaded on the right.
 
 ## [0.1.0] - 2026-12-06
 

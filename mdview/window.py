@@ -1,8 +1,9 @@
 import os
 import sys
 
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, WebKit
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango, WebKit
 
+from .markdown import count_words
 from .mermaid import (
     MERMAID_DOCS,
     MERMAID_INSTALL,
@@ -45,6 +46,35 @@ VIM_KEY_BLOCKERS = (
 FIND_OPTIONS = WebKit.FindOptions.CASE_INSENSITIVE | WebKit.FindOptions.WRAP_AROUND
 MAX_MATCHES = 1000  # matches counted; more show as "1000+"
 
+# Scroll progress for the status bar. The script runs in its own world, apart
+# from the page (whose scripts never run), and posts the percentage scrolled to
+# the "scroll" message handler whenever it changes.
+STATUS_WORLD = "mdview-status"
+SCROLL_PROGRESS_JS = """
+(() => {
+  let last = null, queued = false;
+  const post = () => {
+    queued = false;
+    const range = document.documentElement.scrollHeight - innerHeight;
+    const percent = range > 0 ? Math.min(100, Math.max(0, Math.round(100 * scrollY / range))) : 100;
+    if (percent !== last) {
+      last = percent;
+      webkit.messageHandlers.scroll.postMessage(percent);
+    }
+  };
+  const queue = () => {
+    if (!queued) {
+      queued = true;
+      requestAnimationFrame(post);
+    }
+  };
+  addEventListener("scroll", queue, {passive: true});
+  addEventListener("resize", queue);
+  new ResizeObserver(queue).observe(document.body);  // images, Mermaid diagrams
+  queue();
+})();
+"""
+
 
 class ViewerWindow(Adw.ApplicationWindow):
     def __init__(self, app):
@@ -58,11 +88,14 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.monitor = None
         self.reload_pending = False
         self.find_from_slash = False  # opened with /: Enter goes back to the page
+        self.stats = ""  # "N lines · N words" of the rendered document
+        self.progress = None  # percentage scrolled, from SCROLL_PROGRESS_JS
+        self.loaded_as = None  # "Loaded" / "Reloaded": stamped by the next render()
 
         for name, callback, ptype in (
             ("open", lambda *_: self.choose_file(), None),
             ("open-recent", self.on_open_recent, GLib.VariantType("s")),
-            ("reload", lambda *_: self.reload_keep_scroll(), None),
+            ("reload", lambda *_: self.reload_document(), None),
             ("find", lambda *_: self.show_find(), None),
             ("find-next", lambda *_: self.find_step(True), None),
             ("find-previous", lambda *_: self.find_step(False), None),
@@ -117,6 +150,17 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.mermaid = None  # the library's UserScript, if this page has diagrams
         self.load_serial = 0  # tells a finished Mermaid run whether its page is current
 
+        scripts = self.web.get_user_content_manager()
+        scripts.register_script_message_handler("scroll", STATUS_WORLD)
+        scripts.connect("script-message-received::scroll", self.on_scroll_message)
+        self.progress_script = WebKit.UserScript.new_for_world(
+            SCROLL_PROGRESS_JS,
+            WebKit.UserContentInjectedFrames.TOP_FRAME,
+            WebKit.UserScriptInjectionTime.END,
+            STATUS_WORLD,
+            None,
+            None,
+        )
         self.finder = self.web.get_find_controller()
         self.finder.connect("counted-matches", self.on_counted_matches)
 
@@ -161,6 +205,9 @@ class ViewerWindow(Adw.ApplicationWindow):
         view.add_top_bar(self.find_bar)
         view.add_top_bar(self.mermaid_banner)
         view.set_content(self.stack)
+        view.add_bottom_bar(self.build_status_bar())
+        view.set_reveal_bottom_bars(False)  # until there's a document
+        self.view = view
         self.set_content(view)
         self.update_web_background()
 
@@ -211,6 +258,19 @@ class ViewerWindow(Adw.ApplicationWindow):
         popover.add_child(ThemeSelector(), "theme")
         popover.add_child(FontSizeRow(self.get_application()), "font-size")
         return popover
+
+    def build_status_bar(self):
+        """Document stats and scroll progress on the left, the time the
+        document was last (re)loaded on the right."""
+        self.status_info = Gtk.Label(xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+        self.status_time = Gtk.Label(xalign=1)
+        bar = Gtk.Box(spacing=12, css_classes=["status-bar"])
+        for label in (self.status_info, self.status_time):
+            label.add_css_class("caption")
+            label.add_css_class("numeric")
+            label.add_css_class("dim-label")
+            bar.append(label)
+        return bar
 
     def build_find_bar(self):
         self.find_entry = Gtk.SearchEntry(placeholder_text="Find in Document", width_chars=30)
@@ -299,6 +359,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.find_btn.set_sensitive(has_document)
         if not has_document:
             self.find_bar.set_search_mode(False)
+        self.view.set_reveal_bottom_bars(has_document)
 
     def show_title(self, name, folder):
         self.set_title(name)
@@ -322,6 +383,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         Gtk.RecentManager.get_default().add_item(gfile.get_uri())
         self.lookup_action("reload").set_enabled(True)
         self.stack.set_visible_child_name("doc")
+        self.loaded_as = "Loaded"
         self.render(0)
 
     def load_stream(self, stream):
@@ -346,6 +408,7 @@ class ViewerWindow(Adw.ApplicationWindow):
             return  # another document was opened meanwhile
         self.set_document(None, text)
         self.stack.set_visible_child_name("doc")
+        self.loaded_as = "Loaded"
         self.render(0)
 
     # --- rendering ---------------------------------------------------------
@@ -358,6 +421,16 @@ class ViewerWindow(Adw.ApplicationWindow):
             except GLib.Error as e:
                 text = f"**Could not read file:** {e.message}"
         tokens = self.md.parse(text)
+        if self.loaded_as:  # not for restyles, which read the same file again
+            now = GLib.DateTime.new_now_local().format("%X")
+            self.status_time.set_label(f"{self.loaded_as} {now}")
+            self.loaded_as = None
+        lines = len(text.splitlines())
+        words = count_words(tokens)
+        self.stats = f"{lines:,} {'line' if lines == 1 else 'lines'} · "
+        self.stats += f"{words:,} {'word' if words == 1 else 'words'}"
+        self.progress = None  # until the new page reports it
+        self.update_status()
         body = self.md.renderer.render(tokens, self.md.options, {})
         app = self.get_application()
         css = page_css(app.palette, app.font_family, app.font_size, app.page_width == "wide")
@@ -367,6 +440,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         # The library loads with the page, and only on pages with diagrams.
         scripts = self.web.get_user_content_manager()
         scripts.remove_all_scripts()
+        scripts.add_script(self.progress_script)
         if self.mermaid:
             scripts.add_script(self.mermaid)
             css += MERMAID_PENDING_CSS
@@ -455,7 +529,13 @@ class ViewerWindow(Adw.ApplicationWindow):
         if event in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED):
             if not self.reload_pending:  # debounce bursts of events
                 self.reload_pending = True
-                GLib.timeout_add(150, self.reload_keep_scroll)
+                GLib.timeout_add(150, self.reload_document)
+
+    def reload_document(self):
+        """Read the document again (Ctrl+R, or the file changed on disk)."""
+        if self.file:
+            self.loaded_as = "Reloaded"
+        return self.reload_keep_scroll()
 
     def reload_keep_scroll(self):
         self.reload_pending = False
@@ -471,6 +551,17 @@ class ViewerWindow(Adw.ApplicationWindow):
         except GLib.Error:
             y = 0
         self.render(y)
+
+    # --- status bar --------------------------------------------------------
+    def on_scroll_message(self, _scripts, value):
+        self.progress = value.to_int32()
+        self.update_status()
+
+    def update_status(self):
+        info = self.stats
+        if self.progress is not None:
+            info += f" · {self.progress}%"
+        self.status_info.set_label(info)
 
     # --- find ----------------------------------------------------------------
     def show_find(self, from_slash=False):

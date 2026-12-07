@@ -95,3 +95,17 @@ def make_markdown():
         lambda _self, tokens, idx, _opts, _env: f"[{tokens[idx].meta['id'] + 1}]",
     )
     return md
+
+
+def count_words(tokens):
+    """Words of the text a reader sees: paragraphs, headings, cells and code,
+    without the Markdown syntax around them or the targets of links."""
+    words = 0
+    for token in tokens:
+        if token.type in ("fence", "code_block"):
+            words += len(token.content.split())
+        elif token.type == "inline":
+            for child in token.children or ():
+                if child.type in ("text", "code_inline"):
+                    words += len(child.content.split())
+    return words

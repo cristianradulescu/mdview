@@ -3,9 +3,10 @@
 from gi.repository import Adw, GLib, GObject, Gtk
 
 # GTK styling for the light/dark/follow circles, adapted from GNOME Text Editor,
-# and for the command in the Mermaid install dialog.
+# for the command in the Mermaid install dialog and for the status bar.
 APP_CSS = """
 .command { padding: 9px 12px; }
+.status-bar { padding: 3px 12px; }
 .theme-selector { margin: 9px; }
 .theme-selector checkbutton {
   padding: 1px; min-width: 44px; min-height: 44px;
