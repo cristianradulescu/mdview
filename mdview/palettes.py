@@ -172,6 +172,10 @@ a { color: %(link)s; }
 div.mermaid { margin: 1em 0; text-align: center; overflow-x: auto; }
 .mermaid-error { margin-top: -.5em; font-family: monospace; font-size: .8em; line-height: 1.4;
                  color: #e01b24; white-space: pre-wrap; }
+/* Find: every match, then the current one (the selection). 99%% opaque, as WebKit
+   dims a fully opaque selection color. */
+::highlight(find-match) { background-color: #f6d32d; color: #000; }
+html.finding ::selection { background: rgb(255 120 0 / 99%%); color: #000; }
 """
 
 

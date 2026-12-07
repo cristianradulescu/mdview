@@ -45,6 +45,31 @@ VIM_KEY_BLOCKERS = (
 # Find in page: any case, wrapping around past either end of the page.
 FIND_OPTIONS = WebKit.FindOptions.CASE_INSENSITIVE | WebKit.FindOptions.WRAP_AROUND
 MAX_MATCHES = 1000  # matches counted; more show as "1000+"
+# Highlights every match, in its own script world, apart from the page; ""
+# clears them. WebKit's find overlay barely shows on dark pages, so the
+# matches go in the "find-match" custom highlight and the "finding" class on
+# <html> recolors the selection, which is the current match (see BASE_CSS).
+# window.find() collects the matches, so they are the ones WebKit's own find
+# selects and counts; the selection and the scroll position are put back.
+FIND_WORLD = "mdview-find"
+FIND_HIGHLIGHT_JS = """
+const root = document.documentElement;
+root.classList.toggle("finding", text !== "");
+CSS.highlights.delete("find-match");
+if (text === "") return;
+const selection = getSelection();
+const current = selection.rangeCount ? selection.getRangeAt(0) : null;
+const x = scrollX, y = scrollY;
+const matches = [];
+selection.removeAllRanges();
+// Case-insensitive, forwards, no wrap-around: it stops after the last match.
+while (matches.length < max && find(text, false, false, false, false, false, false))
+  matches.push(selection.getRangeAt(0));
+selection.removeAllRanges();
+if (current) selection.addRange(current);
+scrollTo(x, y);
+CSS.highlights.set("find-match", new Highlight(...matches));
+"""
 
 # Scroll progress for the status bar. The script runs in its own world, apart
 # from the page (whose scripts never run), and posts the percentage scrolled to
@@ -459,6 +484,7 @@ class ViewerWindow(Adw.ApplicationWindow):
             return
         if self.find_bar.get_search_mode():
             self.count_matches()  # the highlights went with the old page
+            self.mark_finding()
         if self.mermaid:
             self.run_mermaid()
         elif self.scroll_to:
@@ -579,6 +605,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         if not bar.get_search_mode():
             self.find_from_slash = False
             self.finder.search_finish()
+            self.mark_finding()
             if self.stack.get_visible_child_name() == "doc":
                 self.web.grab_focus()
 
@@ -592,7 +619,26 @@ class ViewerWindow(Adw.ApplicationWindow):
         else:
             self.finder.search_finish()
             self.show_match_count(None)
+        self.mark_finding()
         self.update_find_actions()
+
+    def mark_finding(self):
+        """Highlight every match of the entry's text while the bar is open,
+        or clear the highlights."""
+        text = self.find_entry.get_text() if self.find_bar.get_search_mode() else ""
+        args = GLib.Variant(
+            "a{sv}",
+            {"text": GLib.Variant.new_string(text), "max": GLib.Variant.new_int32(MAX_MATCHES)},
+        )
+        self.web.call_async_javascript_function(
+            FIND_HIGHLIGHT_JS, -1, args, FIND_WORLD, None, None, self.on_marked
+        )
+
+    def on_marked(self, web, result):
+        try:
+            web.call_async_javascript_function_finish(result)
+        except GLib.Error as e:
+            print(f"mdview: highlighting the matches failed: {e.message}", file=sys.stderr)
 
     def on_find_activate(self):
         """Enter: the next match. After /, as in Vim, it ends the typing
