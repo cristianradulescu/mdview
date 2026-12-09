@@ -13,6 +13,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   paragraph is kept, as GitHub does in comments, so notes such as `Key: value`
   lines show one per line. Turn it off to join the lines of a paragraph into
   one, as GitHub does for files. The choice is saved.
+- `Shift+Ctrl+O` opens the list of recent files, the Open button's menu; pick
+  one with the arrow keys and `Enter`.
 
 ## [0.2.0] - 2026-12-07
 

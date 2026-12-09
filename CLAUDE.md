@@ -61,7 +61,7 @@ Each `ViewerWindow` owns:
 
 All four end in `restyle_windows()`, which makes every window re-render.
 
-Per-document actions are **win** actions (`win.open`, `win.open-recent` with a URI string target, `win.reload`, `win.find`, `win.find-next`, `win.find-previous`). This is why the shared recent menu can use `win.open-recent`: GTK resolves it against whichever window shows the menu.
+Per-document actions are **win** actions (`win.open`, `win.open-recent` with a URI string target, `win.show-recent` (pops up the Open split button's menu), `win.reload`, `win.find`, `win.find-next`, `win.find-previous`). This is why the shared recent menu can use `win.open-recent`: GTK resolves it against whichever window shows the menu.
 
 **Command line and stdin.** The app has `HANDLES_COMMAND_LINE` (and `HANDLES_OPEN`), so `do_command_line()` runs in the primary instance for every `mdview …`, including one started later from another terminal: GLib forwards that process's arguments, working folder and stdin. Each argument gets a window: `-` calls `load_stream(command_line.get_stdin())`, anything else `create_file_for_arg()`. `main()` adds `-` when there are no arguments and stdin is a pipe or a regular file (`stdin_has_input()`). A desktop launch has `/dev/null` there, which stays an empty window. `load_stream()` shows a spinner page, splices the stream into a `Gio.MemoryOutputStream`, and renders once it ends. `self.reading` drops the result if another document was opened meanwhile. `win.reload` is disabled for stdin text, but restyles still re-render it.
 

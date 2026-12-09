@@ -166,6 +166,7 @@ class ViewerApp(Adw.Application):
         self.add_action(no_recent)
 
         self.set_accels_for_action("win.open", ["<Ctrl>o"])
+        self.set_accels_for_action("win.show-recent", ["<Ctrl><Shift>o"])
         self.set_accels_for_action("win.reload", ["<Ctrl>r", "F5"])
         self.set_accels_for_action("win.find", ["<Ctrl>f"])
         self.set_accels_for_action("win.find-next", ["<Ctrl>g"])
@@ -345,6 +346,7 @@ class ViewerApp(Adw.Application):
                 "Document",
                 (
                     ("Open a File", "win.open"),
+                    ("Open a Recent File", "win.show-recent"),
                     ("Reload", "win.reload"),
                     ("Scroll Down", None, "j"),
                     ("Scroll Up", None, "k"),

@@ -120,6 +120,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         for name, callback, ptype in (
             ("open", lambda *_: self.choose_file(), None),
             ("open-recent", self.on_open_recent, GLib.VariantType("s")),
+            ("show-recent", lambda *_: self.open_btn.popup(), None),
             ("reload", lambda *_: self.reload_document(), None),
             ("find", lambda *_: self.show_find(), None),
             ("find-next", lambda *_: self.find_step(True), None),
@@ -135,15 +136,15 @@ class ViewerWindow(Adw.ApplicationWindow):
         header = Adw.HeaderBar()
 
         # Left: "Open" split button; its dropdown lists recent documents.
-        open_btn = Adw.SplitButton(
+        self.open_btn = Adw.SplitButton(
             label="_Open",
             use_underline=True,
             action_name="win.open",
             menu_model=app.recent_menu,
             tooltip_text="Open a File (Ctrl+O)",
-            dropdown_tooltip="Recent Files",
+            dropdown_tooltip="Recent Files (Shift+Ctrl+O)",
         )
-        header.pack_start(open_btn)
+        header.pack_start(self.open_btn)
 
         # Center: document name with its folder underneath.
         self.title = Adw.WindowTitle(title="Markdown Viewer")

@@ -140,6 +140,7 @@ Notable changes go in `CHANGELOG.md`.
 | Shortcut          | Action                |
 |-------------------|-----------------------|
 | `Ctrl+O`          | Open a file           |
+| `Shift+Ctrl+O`    | Open a recent file    |
 | `Ctrl+R` / `F5`   | Reload                |
 | `Ctrl+F`          | Find                  |
 | `Ctrl+G`          | Next match            |
