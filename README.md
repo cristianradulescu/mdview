@@ -14,8 +14,10 @@ changes on disk, so you can keep it open next to your editor while you write.
     code sample. The light and the dark style each keep their own palette
     (Catppuccin Latte and Mocha, Dracula, Nord, Solarized, Gruvbox and more).
     The menu also has a text size row (− 16 pt +), a font picker for the
-    document text, and a choice between narrow text (a centered column) and
-    wide text (the full window width).
+    document text, a choice between narrow text (a centered column) and
+    wide text (the full window width), and **Keep Line Breaks** (on by
+    default), which shows each line of a paragraph on its own line instead of
+    joining them.
 - Live reload that keeps your scroll position. It also catches the atomic saves
   that Neovim and most other editors do.
 - Syntax highlighting for fenced code blocks, using Pygments.
@@ -166,6 +168,7 @@ palette-dark=adwaita-dark # a dark palette, e.g. catppuccin-mocha, dracula, nord
 font=                     # font family name; empty = default (Ubuntu, Cantarell, …)
 font-size=16              # points, 8–48
 page-width=narrow         # narrow (centered column) | wide (full window)
+line-breaks=true          # false: join the lines of a paragraph, as GitHub does for files
 ```
 
 You can change all of these from the main menu, so you don't need to edit this

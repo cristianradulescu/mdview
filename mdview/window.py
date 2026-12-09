@@ -268,6 +268,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         width = Gio.Menu()
         width.append("_Narrow Text", "app.page-width::narrow")
         width.append("_Wide Text", "app.page-width::wide")
+        width.append("Keep _Line Breaks", "app.line-breaks")
         menu.append_section(None, width)
 
         doc = Gio.Menu()

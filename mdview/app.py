@@ -61,6 +61,8 @@ class ViewerApp(Adw.Application):
         self.page_width = self.settings.get("page-width", "narrow")
         if self.page_width not in PAGE_WIDTHS:
             self.page_width = "narrow"
+        # Each line break in a paragraph kept, instead of joined with a space.
+        self.md.options["breaks"] = self.settings.get("line-breaks", "true") == "true"
         self.recent_menu = Gio.Menu()
         self.mermaid = (None, None, None)  # (path, mtime, UserScript) once found
 
@@ -135,6 +137,12 @@ class ViewerApp(Adw.Application):
         )
         width_action.connect("change-state", self.on_page_width_changed)
         self.add_action(width_action)
+
+        breaks_action = Gio.SimpleAction.new_stateful(
+            "line-breaks", None, GLib.Variant.new_boolean(self.md.options["breaks"])
+        )
+        breaks_action.connect("change-state", self.on_line_breaks_changed)
+        self.add_action(breaks_action)
 
         for name, callback in (
             ("about", self.show_about),
@@ -245,6 +253,12 @@ class ViewerApp(Adw.Application):
         action.set_state(value)
         self.page_width = width
         self.settings.set("page-width", width)
+        self.restyle_windows()
+
+    def on_line_breaks_changed(self, action, value):
+        action.set_state(value)
+        self.md.options["breaks"] = value.get_boolean()
+        self.settings.set("line-breaks", "true" if value.get_boolean() else "false")
         self.restyle_windows()
 
     def choose_palette(self, *_):

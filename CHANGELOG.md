@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Keep Line Breaks in the main menu, on by default: each line break in a
+  paragraph is kept, as GitHub does in comments, so notes such as `Key: value`
+  lines show one per line. Turn it off to join the lines of a paragraph into
+  one, as GitHub does for files. The choice is saved.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

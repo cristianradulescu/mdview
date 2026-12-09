@@ -36,7 +36,8 @@ Setext heading level 2
 ### Paragraphs and line breaks
 
 This is a paragraph. Lines that are next to each other in the source
-are joined into one paragraph, like these two.
+stay on their own lines, like these two, while Keep Line Breaks is on in the
+main menu (the default). Turn it off and they are joined into one line.
 
 This line ends with two spaces,  
 so it breaks here (hard line break with trailing spaces).
