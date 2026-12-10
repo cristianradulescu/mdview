@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 
 - Keep Line Breaks in the main menu, on by default: each line break in a
@@ -113,6 +115,7 @@ First version.
   local files that aren't Markdown show the file in its folder instead of
   opening it, and links with other schemes are ignored.
 
-[Unreleased]: https://github.com/cristianradulescu/mdview/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/cristianradulescu/mdview/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/cristianradulescu/mdview/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/cristianradulescu/mdview/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cristianradulescu/mdview/releases/tag/v0.1.0
