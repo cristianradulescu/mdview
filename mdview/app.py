@@ -43,6 +43,15 @@ class ViewerApp(Adw.Application):
             application_id=APP_ID,
             flags=Gio.ApplicationFlags.HANDLES_OPEN | Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
         )
+        self.add_main_option(
+            "line",
+            ord("l"),
+            GLib.OptionFlags.NONE,
+            GLib.OptionArg.INT,
+            "Scroll to this line of the file, counted from 1",
+            "LINE",
+        )
+        self.set_option_context_parameter_string("[FILE…]")
         self.md = make_markdown()
         self.settings = Settings()
         # One palette per style, used while that style is on: {dark: key}.
@@ -188,30 +197,53 @@ class ViewerApp(Adw.Application):
         ViewerWindow(self).present()
 
     def do_command_line(self, command_line):
-        """`mdview [FILE…]`: a window per argument; `-` reads stdin. Runs in
-        the primary instance, also for a later `mdview` started elsewhere:
-        GLib passes it that process's stdin and working folder."""
+        """`mdview [--line N] [FILE…]`: a window per argument; `-` reads
+        stdin. A file that is already open isn't opened again: its window is
+        raised, or with --line only scrolled, so the editor that ran mdview
+        keeps the focus. Runs in the primary instance, also for a later
+        `mdview` started elsewhere: GLib passes it that process's options,
+        stdin and working folder."""
         args = command_line.get_arguments()[1:]
+        line = command_line.get_options_dict().lookup_value("line", GLib.VariantType("i"))
+        line = line.get_int32() if line else None
         if not args:
             self.activate()
         for arg in args:
-            win = ViewerWindow(self)
             if arg == "-":
+                win = ViewerWindow(self)
                 stdin = command_line.get_stdin()
                 if stdin:
                     win.load_stream(stdin)
                 else:
                     win.load_stream(Gio.MemoryInputStream.new_from_bytes(STDIN_MISSING))
             else:
-                win.load(command_line.create_file_for_arg(arg))
+                gfile = command_line.create_file_for_arg(arg)
+                win = self.window_for(gfile)
+                if win is None:
+                    win = ViewerWindow(self)
+                    win.load(gfile)
+                elif line is not None:
+                    win.show_line(line)
+                    continue
+            if line is not None:
+                win.show_line(line)
             win.present()
         return 0
 
     def do_open(self, files, _n, _hint):
         for f in files:
-            win = ViewerWindow(self)
-            win.load(f)
+            win = self.window_for(f)
+            if win is None:
+                win = ViewerWindow(self)
+                win.load(f)
             win.present()
+
+    def window_for(self, gfile):
+        """The window showing gfile, the most recently used one if several are."""
+        for win in self.get_windows():  # most recently focused first
+            if isinstance(win, ViewerWindow) and win.file and win.file.equal(gfile):
+                return win
+        return None
 
     # --- style & palette ---------------------------------------------------
     @property

@@ -100,6 +100,33 @@ SCROLL_PROGRESS_JS = """
 })();
 """
 
+# Scrolls to a line of the source (from 0), for `mdview --line`. Block elements
+# carry the line they start on as data-line (see source_lines()). The page goes
+# to the last block starting at or before the line, or, for a line inside a
+# block (a long code block or paragraph), to the point as far between that
+# block and the next as the line is between their first lines. Footnotes are
+# moved to the end of the page, so a following block may be above it.
+GOTO_LINE_JS = """
+let before = null, after = null, first = -1, next = Infinity;
+for (const el of document.querySelectorAll("[data-line]")) {
+  const n = Number(el.dataset.line);
+  if (n <= line && n >= first) {  // the innermost of blocks on the same line
+    before = el;
+    first = n;
+  } else if (n > line && n < next) {
+    after = el;
+    next = n;
+  }
+}
+if (!before) return scrollTo(0, 0);
+const top = (el) => el.getBoundingClientRect().top + scrollY;
+let y = top(before);
+if (after && line > first && top(after) > y)
+  y += (top(after) - y) * (line - first) / (next - first);
+scrollTo(0, Math.max(0, y - margin));
+"""
+GOTO_LINE_MARGIN = 16  # pixels of the page kept above the line
+
 
 class ViewerWindow(Adw.ApplicationWindow):
     def __init__(self, app):
@@ -116,6 +143,8 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.stats = ""  # "N lines · N words" of the rendered document
         self.progress = None  # percentage scrolled, from SCROLL_PROGRESS_JS
         self.loaded_as = None  # "Loaded" / "Reloaded": stamped by the next render()
+        self.page_ready = False  # the page is loaded and its diagrams drawn
+        self.goto_line = None  # line (from 0) to scroll to once the page is ready
 
         for name, callback, ptype in (
             ("open", lambda *_: self.choose_file(), None),
@@ -378,6 +407,8 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.file = gfile
         self.text = text
         self.reading = None
+        self.page_ready = False
+        self.goto_line = None
         if self.monitor:
             self.monitor.cancel()
             self.monitor = None
@@ -477,6 +508,7 @@ class ViewerWindow(Adw.ApplicationWindow):
             f"<style>{css}</style></head><body>{body}</body></html>"
         )
         self.scroll_to = scroll_y
+        self.page_ready = False
         self.expect_load = True
         self.load_serial += 1
         self.web.load_html(html, self.page_uri())
@@ -487,12 +519,49 @@ class ViewerWindow(Adw.ApplicationWindow):
         if self.find_bar.get_search_mode():
             self.count_matches()  # the highlights went with the old page
             self.mark_finding()
+        if self.goto_line is not None:
+            self.scroll_to = 0  # page_drawn() scrolls to the line instead
         if self.mermaid:
             self.run_mermaid()
-        elif self.scroll_to:
-            script = f"scrollTo(0, {int(self.scroll_to)})"
-            web.evaluate_javascript(script, -1, None, None, None, None, None)
+        else:
+            if self.scroll_to:
+                script = f"scrollTo(0, {int(self.scroll_to)})"
+                web.evaluate_javascript(script, -1, None, None, None, None, None)
+            self.page_drawn()
         self.scroll_to = 0
+
+    def page_drawn(self):
+        """The page has loaded, with its diagrams: its layout is final."""
+        self.page_ready = True
+        if self.goto_line is not None:
+            self.scroll_to_line()
+
+    # --- going to a line ---------------------------------------------------
+    def show_line(self, line):
+        """Scroll to a line of the document, counted from 1 (`--line`), now
+        or, while a page is loading, once it's ready."""
+        self.goto_line = max(line, 1) - 1
+        if self.page_ready:
+            self.scroll_to_line()
+
+    def scroll_to_line(self):
+        args = GLib.Variant(
+            "a{sv}",
+            {
+                "line": GLib.Variant.new_int32(self.goto_line),
+                "margin": GLib.Variant.new_int32(GOTO_LINE_MARGIN),
+            },
+        )
+        self.goto_line = None
+        self.web.call_async_javascript_function(
+            GOTO_LINE_JS, -1, args, None, None, None, self.on_scrolled_to_line
+        )
+
+    def on_scrolled_to_line(self, web, result):
+        try:
+            web.call_async_javascript_function_finish(result)
+        except GLib.Error as e:
+            print(f"mdview: going to the line failed: {e.message}", file=sys.stderr)
 
     def run_mermaid(self):
         """Draw the page's diagrams, then restore the scroll position (the
@@ -522,6 +591,8 @@ class ViewerWindow(Adw.ApplicationWindow):
             web.call_async_javascript_function_finish(result)
         except GLib.Error as e:
             self.mermaid_failed(serial, e)
+        if serial == self.load_serial:
+            self.page_drawn()
 
     def mermaid_failed(self, serial, error):
         if serial != self.load_serial:
@@ -568,6 +639,7 @@ class ViewerWindow(Adw.ApplicationWindow):
     def reload_keep_scroll(self):
         self.reload_pending = False
         if self.has_document():
+            self.page_ready = False  # a --line now waits for the new page
             self.web.evaluate_javascript(
                 "window.scrollY", -1, None, None, None, self.on_scroll_read
             )

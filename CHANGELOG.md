@@ -15,6 +15,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   one, as GitHub does for files. The choice is saved.
 - `Shift+Ctrl+O` opens the list of recent files, the Open button's menu; pick
   one with the arrow keys and `Enter`.
+- `mdview --line N FILE` (or `-l N`) scrolls to line N of the file, for
+  previewing from an editor. The page goes to the paragraph, heading, list
+  item, table row or diagram that line is part of, and inside a long code
+  block to about the right place. The README shows how to set it up in Neovim.
+
+### Changed
+
+- Opening a file that is already open, from the command line or the Files
+  app, brings its window to the front instead of opening a second one. With
+  `--line` the window only scrolls, without being raised, so the editor keeps
+  the focus.
 
 ## [0.2.0] - 2026-12-07
 

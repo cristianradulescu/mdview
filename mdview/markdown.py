@@ -77,6 +77,24 @@ def github_alerts(state):
             tokens[i + 1 : i + 4] = [title]
 
 
+def source_lines(state):
+    """Core rule: each block element gets the source line it starts on (from 0)
+    as data-line, so the page can scroll to a line of the file (`--line`)."""
+    for tok in state.tokens:
+        if tok.map and tok.block and tok.nesting >= 0:
+            tok.attrSet("data-line", str(tok.map[0]))
+
+
+def render_fence(self, tokens, idx, options, env):
+    """Fences whose highlighting starts with "<pre" are used as they are,
+    without the token's attributes: put data-line on the <pre> here."""
+    out = self.fence(tokens, idx, options, env)
+    line = tokens[idx].attrGet("data-line")
+    if line is not None and out.startswith("<pre"):
+        out = f'<pre data-line="{line}"' + out[4:]
+    return out
+
+
 def make_markdown():
     """CommonMark plus what GitHub adds: tables, strikethrough, task lists,
     footnotes, alerts, autolinked URLs and heading ids for #anchor links."""
@@ -89,6 +107,8 @@ def make_markdown():
     )
     md.linkify = GithubLinkify()
     md.core.ruler.after("block", "github_alerts", github_alerts)
+    md.core.ruler.after("github_alerts", "source_lines", source_lines)
+    md.add_render_rule("fence", render_fence)
     # "[1]" every time, as on GitHub: the plugin numbers repeats "[1:1]".
     md.add_render_rule(
         "footnote_caption",

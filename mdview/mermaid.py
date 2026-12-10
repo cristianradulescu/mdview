@@ -29,6 +29,7 @@ for (const [i, pre] of blocks.entries()) {
     const {svg} = await mermaid.render(`mdview-mermaid-${i}`, pre.textContent);
     const div = document.createElement("div");
     div.className = "mermaid";
+    if (pre.dataset.line) div.dataset.line = pre.dataset.line;  // for --line
     div.innerHTML = svg;
     pre.replaceWith(div);
   } catch (e) {
