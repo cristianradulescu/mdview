@@ -19,6 +19,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   previewing from an editor. The page goes to the paragraph, heading, list
   item, table row or diagram that line is part of, and inside a long code
   block to about the right place. The README shows how to set it up in Neovim.
+- `mdview --window NAME FILE` (or `-w NAME`) shows the file in the window of
+  that name, opened by the first call. Later calls load their file there
+  without raising it, so an editor can keep one preview window that follows
+  the file being edited.
+- `--focus` (or `-f`) brings the window to the front, also when it would only
+  be updated.
 
 ### Changed
 

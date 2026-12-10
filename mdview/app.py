@@ -51,6 +51,23 @@ class ViewerApp(Adw.Application):
             "Scroll to this line of the file, counted from 1",
             "LINE",
         )
+        self.add_main_option(
+            "window",
+            ord("w"),
+            GLib.OptionFlags.NONE,
+            GLib.OptionArg.STRING,
+            "Show the file in the window named NAME, opening it if it isn't open, "
+            "without raising it if it is (for editor previews)",
+            "NAME",
+        )
+        self.add_main_option(
+            "focus",
+            ord("f"),
+            GLib.OptionFlags.NONE,
+            GLib.OptionArg.NONE,
+            "Bring the window to the front, also one that would only be updated",
+            None,
+        )
         self.set_option_context_parameter_string("[FILE…]")
         self.md = make_markdown()
         self.settings = Settings()
@@ -197,38 +214,69 @@ class ViewerApp(Adw.Application):
         ViewerWindow(self).present()
 
     def do_command_line(self, command_line):
-        """`mdview [--line N] [FILE…]`: a window per argument; `-` reads
-        stdin. A file that is already open isn't opened again: its window is
-        raised, or with --line only scrolled, so the editor that ran mdview
-        keeps the focus. Runs in the primary instance, also for a later
-        `mdview` started elsewhere: GLib passes it that process's options,
-        stdin and working folder."""
+        """`mdview [--line N] [--window NAME] [--focus] [FILE…]`: a window per
+        argument; `-` reads stdin. Runs in the primary instance, also for a
+        later `mdview` started elsewhere: GLib passes it that process's
+        options, stdin and working folder.
+
+        A file that is already open isn't opened again: its window is raised,
+        or with --line only scrolled, so the editor that ran mdview keeps the
+        focus. --window NAME shows its one file in the window of that name,
+        which is opened if it isn't, and otherwise only updated. --focus
+        raises the window in every case."""
+        options = command_line.get_options_dict()
+        line = options.lookup_value("line", GLib.VariantType("i"))
+        line = line.get_int32() if line is not None else None
+        name = options.lookup_value("window", GLib.VariantType("s"))
+        name = name.get_string() if name is not None else None
+        focus = options.contains("focus")
         args = command_line.get_arguments()[1:]
-        line = command_line.get_options_dict().lookup_value("line", GLib.VariantType("i"))
-        line = line.get_int32() if line else None
+        if name is not None:
+            if len(args) > 1:
+                command_line.printerr_literal("mdview: --window takes one file\n")
+                return 1
+            self.show_in_named_window(name, args, command_line, line, focus)
+            return 0
         if not args:
             self.activate()
         for arg in args:
-            if arg == "-":
+            gfile = None if arg == "-" else command_line.create_file_for_arg(arg)
+            win = self.window_for(gfile) if gfile else None
+            # Reused for a --line: only scrolled, so the editor keeps the focus.
+            present = win is None or line is None or focus
+            if win is None:
                 win = ViewerWindow(self)
-                stdin = command_line.get_stdin()
-                if stdin:
-                    win.load_stream(stdin)
-                else:
-                    win.load_stream(Gio.MemoryInputStream.new_from_bytes(STDIN_MISSING))
-            else:
-                gfile = command_line.create_file_for_arg(arg)
-                win = self.window_for(gfile)
-                if win is None:
-                    win = ViewerWindow(self)
-                    win.load(gfile)
-                elif line is not None:
-                    win.show_line(line)
-                    continue
-            if line is not None:
-                win.show_line(line)
-            win.present()
+                self.load_arg(win, gfile, command_line)
+            self.show_window(win, line, present)
         return 0
+
+    def show_in_named_window(self, name, args, command_line, line, focus):
+        """--window NAME: the file goes to the window of that name. An open one
+        is updated without being raised, unless --focus; a new one is shown."""
+        win = self.named_window(name)
+        new = win is None
+        if new:
+            win = ViewerWindow(self)
+            win.window_name = name
+        if args:
+            gfile = None if args[0] == "-" else command_line.create_file_for_arg(args[0])
+            if not (gfile and win.file and win.file.equal(gfile)):
+                self.load_arg(win, gfile, command_line)
+        self.show_window(win, line, new or focus)
+
+    def load_arg(self, win, gfile, command_line):
+        """Load a command-line file into win, or stdin when gfile is None."""
+        if gfile:
+            win.load(gfile)
+        else:
+            stdin = command_line.get_stdin()
+            win.load_stream(stdin or Gio.MemoryInputStream.new_from_bytes(STDIN_MISSING))
+
+    def show_window(self, win, line, present):
+        if line is not None:
+            win.show_line(line)
+        if present:
+            win.present()
 
     def do_open(self, files, _n, _hint):
         for f in files:
@@ -237,6 +285,14 @@ class ViewerApp(Adw.Application):
                 win = ViewerWindow(self)
                 win.load(f)
             win.present()
+
+    def named_window(self, name):
+        """The open window named with --window NAME, if any. A closed window
+        leaves get_windows(), and its name with it."""
+        for win in self.get_windows():
+            if isinstance(win, ViewerWindow) and win.window_name == name:
+                return win
+        return None
 
     def window_for(self, gfile):
         """The window showing gfile, the most recently used one if several are."""

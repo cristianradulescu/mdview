@@ -143,6 +143,7 @@ class ViewerWindow(Adw.ApplicationWindow):
         self.stats = ""  # "N lines · N words" of the rendered document
         self.progress = None  # percentage scrolled, from SCROLL_PROGRESS_JS
         self.loaded_as = None  # "Loaded" / "Reloaded": stamped by the next render()
+        self.window_name = None  # NAME of `mdview --window NAME`, for editor previews
         self.page_ready = False  # the page is loaded and its diagrams drawn
         self.goto_line = None  # line (from 0) to scroll to once the page is ready
 

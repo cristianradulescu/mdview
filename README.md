@@ -29,8 +29,9 @@ changes on disk, so you can keep it open next to your editor while you write.
 - Links to other `.md` files open in the viewer. All other links open in your
   default browser.
 - Markdown from standard input: `curl -s URL | mdview`.
-- A preview for your editor: `mdview --line N FILE` scrolls to a line of the
-  file, in the window that already shows it (see [Neovim](#neovim)).
+- A preview for your editor: `mdview --window NAME --line N FILE` shows the
+  file in a window of its own and scrolls it to a line, without taking the
+  focus from the editor (see [Neovim](#neovim)).
 - The style, the palette of each style, the font, the text size and the text
   width are saved
   between sessions.
@@ -81,6 +82,7 @@ python3 -m mdview               # empty window, press Ctrl+O to open a file
 python3 -m mdview notes.md      # open a file directly
 python3 -m mdview a.md b.md     # each file opens in its own window
 python3 -m mdview -l 120 a.md   # scroll to line 120 of a.md
+python3 -m mdview -w notes b.md # show b.md in the window named "notes"
 curl -s https://raw.githubusercontent.com/OWNER/REPO/main/README.md | python3 -m mdview
 python3 -m mdview - < notes.md  # "-" reads standard input
 ```
@@ -88,6 +90,12 @@ python3 -m mdview - < notes.md  # "-" reads standard input
 A file that is already open isn't opened again: its window comes to the
 front instead. With `--line` (`-l`), that window only scrolls to the line,
 without being raised, so the editor that ran `mdview` keeps the focus.
+
+`--window NAME` (`-w`) shows its one file in the window of that name: the
+first call opens it, later ones load their file there (or, for the same file,
+only scroll it) and leave it in the background. Closing the window drops its
+name, and the next call opens a new one. `--focus` (`-f`) brings the window
+to the front in every case, also with no file: `mdview -w notes -f`.
 
 Piped text is read when no file is given, and `-` reads standard input
 explicitly. It is shown once the input ends, as "Standard Input". It can't
@@ -133,24 +141,47 @@ xdg-mime default io.github.cristianradulescu.MdView.desktop text/markdown
 ## Neovim
 
 The viewer reloads the file whenever it is saved and keeps its place, so it
-works as a live preview. This makes `<leader>mp` open the current file, or
-scroll its window to the line under the cursor. Put it in
-`~/.config/nvim/after/ftplugin/markdown.lua`:
+works as a live preview. With this in
+`~/.config/nvim/after/ftplugin/markdown.lua`, `<leader>mp` opens a preview
+window for this Neovim, or brings it to the front, at the line under the
+cursor. From then on, the preview follows you: entering another Markdown
+buffer shows it there, without taking the focus.
 
 ```lua
+local function preview(focus)
+  local cmd = { "mdview", "--window", "nvim-" .. vim.fn.getpid(),
+                "--line", tostring(vim.api.nvim_win_get_cursor(0)[1]) }
+  if focus then table.insert(cmd, "--focus") end
+  table.insert(cmd, vim.fn.expand("%:p"))
+  vim.fn.jobstart(cmd, { detach = true })
+end
+
 vim.keymap.set("n", "<leader>mp", function()
   vim.cmd("silent update")  -- save, so the preview shows the latest text
-  local line = vim.api.nvim_win_get_cursor(0)[1]
-  vim.fn.jobstart({ "mdview", "--line", tostring(line), vim.fn.expand("%:p") }, { detach = true })
+  vim.g.mdview_preview = true
+  preview(true)
 end, { buffer = true, desc = "Preview in mdview" })
+
+local group = vim.api.nvim_create_augroup("mdview_preview", { clear = false })
+vim.api.nvim_clear_autocmds({ group = group, buffer = 0 })
+vim.api.nvim_create_autocmd("BufEnter", {
+  group = group,
+  buffer = 0,
+  callback = function()
+    if vim.g.mdview_preview then preview(false) end
+  end,
+})
 ```
 
+The window name holds Neovim's process id, so each Neovim gets a preview of
+its own, and a viewer window you opened yourself is never taken over.
 `detach` keeps Neovim from waiting: the first `mdview` runs for as long as it
 has windows open, and later ones hand their file to it and exit. To update the
 preview as you type, also save on every change:
 
 ```lua
 vim.api.nvim_create_autocmd({ "InsertLeave", "TextChanged" }, {
+  group = group,
   buffer = 0,
   command = "silent! update",
 })
